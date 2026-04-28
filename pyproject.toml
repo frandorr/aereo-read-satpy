@@ -3,14 +3,21 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "aer-plugin-template"
+name = "aer-extract-satpy-workspace"
 version = "1.2.0"
 description = "A template code repo for aer plugins"
 readme = "README.md"
 requires-python = ">=3.13"
 license = "MIT"
 authors = [{ name = "Fran Dorr" }]
-dependencies = ["aer-core"]
+dependencies = [
+    "aer-core",
+    "geopandas>=1.1.2,<2.0.0",
+    "pandas>=3.0.1,<4.0.0",
+    "rioxarray>=0.22.0,<0.23.0",
+    "satpy>=0.60.0,<0.61.0",
+    "structlog>=25.5.0,<26.0.0",
+]
 
 [tool.uv]
 managed = true
@@ -18,6 +25,9 @@ add-bounds = "major"
 
 [tool.uv.workspace]
 members = ["projects/*"]
+
+[tool.uv.sources]
+aer-core = { path = "../aer/projects/aer-core", editable = true }
 
 [tool.hatch.metadata]
 allow-direct-references = true
@@ -42,3 +52,10 @@ line-length = 120
 venvPath = "."
 venv = ".venv"
 extraPaths = ["components/", "bases/"]
+
+[dependency-groups]
+dev = [
+    "polylith-cli>=1.45.3,<2.0.0",
+    "pytest>=9.0.3,<10.0.0",
+    "python-semantic-release>=10.5.3,<11.0.0",
+]
