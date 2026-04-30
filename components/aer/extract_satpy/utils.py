@@ -1,4 +1,3 @@
-import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -7,23 +6,6 @@ import cattrs
 from attrs import field, frozen, validators
 
 from shapely.geometry.base import BaseGeometry
-
-L1B_PATTERN = re.compile(r"ABI-L1b-Rad[CF]")
-L2_AOD_PATTERN = re.compile(r"ABI-L2-AOD[CF]")
-L2_BRF_PATTERN = re.compile(r"ABI-L2-BRF[CF]")
-
-KNOWN_GOES_SHAPES: dict[int, tuple[int, int]] = {
-    # Full Disk
-    21696 * 21696: (21696, 21696),  # 0.5 km (C01, C03)
-    10848 * 10848: (10848, 10848),  # 1 km   (C02)
-    5424 * 5424: (5424, 5424),  # 2 km   (all others)
-    # CONUS
-    3000 * 5000: (3000, 5000),  # 0.5 km
-    1500 * 2500: (1500, 2500),  # 1 km
-    750 * 1250: (750, 1250),  # 2 km
-}
-
-
 
 
 @frozen
@@ -87,62 +69,25 @@ def create_extraction_artifact(
     return converter.structure(data, ExtractionArtifact)
 
 
-def create_metadata_from_row(row: Any, extra_params: dict, extraction_task: Any) -> SatpyExtractionMetadata:
+def create_metadata_from_row(
+    row: Any, extra_params: dict, extraction_task: Any, dataset_name: str | None = None
+) -> SatpyExtractionMetadata:
     """Prepare SatpyExtractionMetadata from a task asset row and parameters."""
+    if dataset_name is None:
+        dataset_name = extra_params.get("dataset_name", "unknown")
+
     data = {
         "granule_id": row.get("granule_id", Path(row["href"]).name),
-        "dataset_name": extraction_task.task_context.get("dataset_name") or extra_params.get("dataset_name", "unknown"),
+        "dataset_name": dataset_name,
         "collection": row["collection"],
         "start_time": row["start_time"],
         "end_time": row["end_time"],
         "source_ids": ",".join(extraction_task.assets["id"].astype(str).tolist()),
         "href": row["href"],
-        "resolution": int(extraction_task.resolution),
+        "resolution": int(extraction_task.profile.resolution),
         "local_path": Path(extraction_task.uri).absolute() / Path(row["href"]).name,
         "local_dir": Path(extraction_task.uri).absolute(),
         "calibration": extra_params.get("calibration", "counts"),
     }
 
     return converter.structure(data, SatpyExtractionMetadata)
-
-
-def detect_reader(filename: str) -> str | None:
-    """Detect the satpy reader based on the filename."""
-    if L1B_PATTERN.search(filename):
-        return "abi_l1b"
-    if L2_BRF_PATTERN.search(filename):
-        return "abi_l2_brf_nc"
-    if L2_AOD_PATTERN.search(filename):
-        return "abi_l2_nc"
-    return None
-
-
-def detect_combo(href: str) -> str:
-    """Detect the satellite/domain combo from a filename.
-
-    Example: ...OR_ABI-L1b-RadF-M6C01_G19... → goes_east_f
-    """
-    name = Path(href).name.lower()
-
-    # Map satellite number → orbital position.
-    if "g16" in name or "g19" in name:
-        sat = "goes_east"
-    elif "g17" in name or "g18" in name:
-        sat = "goes_west"
-    else:
-        sat = "unknown"
-
-    # Product/Domain
-    if "radf" in name:
-        domain = "f"
-    elif "radc" in name:
-        domain = "c"
-    elif "radm" in name:
-        domain = "m"
-    else:
-        domain = "unknown"
-
-    return f"{sat}_{domain}"
-
-
-

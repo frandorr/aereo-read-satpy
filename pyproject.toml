@@ -12,22 +12,21 @@ license = "MIT"
 authors = [{ name = "Fran Dorr" }]
 dependencies = [
     "aer-core",
-    "geopandas>=1.1.2,<2.0.0",
-    "pandas>=3.0.1,<4.0.0",
-    "rioxarray>=0.22.0,<0.23.0",
-    "satpy>=0.60.0,<0.61.0",
-    "structlog>=25.5.0,<26.0.0",
+    "geopandas>=1.1.2",
+    "pandas>=3.0.1",
+    "rioxarray>=0.22.0",
+    "satpy>=0.60.0",
+    "structlog>=25.5.0",
 ]
 
 [tool.uv]
 managed = true
-add-bounds = "major"
 
 [tool.uv.workspace]
 members = ["projects/*"]
 
 [tool.uv.sources]
-aer-core = { path = "../aer/projects/aer-core", editable = true }
+aer-core = { path = "/root/repos/aer/projects/aer-core", editable = true }
 
 [tool.hatch.metadata]
 allow-direct-references = true
