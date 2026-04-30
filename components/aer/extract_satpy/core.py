@@ -20,9 +20,7 @@ from .utils import (
     create_extraction_artifact,
     create_metadata_from_row,
     detect_combo,
-    parse_goes_filename,
     detect_reader,
-    map_channel_ids_to_satpy_names,
 )
 
 logger = get_logger()
@@ -68,55 +66,7 @@ class SatpyExtractor(Extractor, plugin_abstract=False):
     def target_grid_overlap(self) -> bool:
         return self._target_grid_overlap
 
-    def _add_resolution(
-        self,
-        search_results: GeoDataFrame[AssetSchema],
-        resolution: float | None = None,
-        prepare_params: dict[str, Any] | None = None,
-    ) -> GeoDataFrame[AssetSchema]:
-        """Add a 'resolution' column to the search results based on the 'channel_id' column.
 
-        If 'channel_id' is missing, use the provided resolution for all rows.
-        If prepare_params contains resolution overrides for specific channel_ids, use those as a fallback:
-        - Look for keys in prepare_params that match the pattern 'resolution_{channel_id}'.
-        - If a resolution override is found for a channel_id, use it for rows with that channel_id where the
-            initial resolution lookup returned None.
-
-        Args:
-            search_results: GeoDataFrame containing the search results with an optional 'channel_id' column.
-            resolution: Default resolution to use if 'channel_id' is missing.
-            prepare_params: Optional dictionary that may contain resolution overrides in the format
-                'resolution_{channel_id}': value.
-
-        Returns:
-            GeoDataFrame with an added 'resolution' column based on 'channel_id' lookups and
-            prepare_params overrides.
-        """
-        df = search_results.copy()
-        if "channel_id" not in df.columns:
-            if "resolution" not in df.columns:
-                df["resolution"] = resolution
-            elif resolution is not None:
-                df["resolution"] = df["resolution"].fillna(resolution)
-            return df
-
-        # 1. Normalize channel_id
-        channel_ids = pd.to_numeric(df["channel_id"], errors="coerce")
-
-        if "resolution" not in df.columns:
-            df["resolution"] = pd.Series(dtype=float, index=df.index)
-
-        # 2. Fallback from prepare_params (vectorized)
-        if prepare_params:
-            fallback_map = {int(k.split("_")[1]): v for k, v in prepare_params.items() if k.startswith("resolution_")}
-            fallback_series = channel_ids.map(fallback_map)  # pyright: ignore
-            df["resolution"] = df["resolution"].fillna(fallback_series)  # pyright: ignore
-
-        # 3. Final fallback → explicit resolution argument
-        if resolution is not None:
-            df["resolution"] = df["resolution"].fillna(resolution)
-
-        return df
 
     @override
     def prepare_for_extraction(
@@ -131,64 +81,82 @@ class SatpyExtractor(Extractor, plugin_abstract=False):
         if uri is None:
             raise ValueError("Default prepare_for_extraction requires uri to be defined.")
 
-        df = self._add_resolution(search_results, resolution, prepare_params)
-        if df["resolution"].isna().any():
-            raise ValueError(
-                "Resolution must be provided for all assets, either in search_results, prepare_params, or as default argument."
-            )
+        df = search_results.copy()
+        prepare_params = prepare_params or {}
 
         if "granule_id" not in df.columns:
             df["granule_id"] = df["href"].apply(lambda x: Path(x).name)
 
-        prepare_params = prepare_params or {}
         cells_per_chunk: int = int(prepare_params.get("cells_per_chunk", 50))
+        requested_dataset_names = prepare_params.get("dataset_names", [])
 
         tasks: list[ExtractionTask] = []
         for granule_id, group in df.groupby("granule_id"):
-            group_res = group["resolution"].iloc[0]
-
-            if target_aoi is not None:
-                aoi_geom = target_aoi
-            elif hasattr(group, "union_all"):
-                aoi_geom = group.union_all()
+            if not requested_dataset_names:
+                if "dataset_name" in group.columns:
+                    dataset_names = group["dataset_name"].unique().tolist()
+                elif "channel_id" in group.columns:
+                    dataset_names = [f"C{int(c):02d}" if str(c).isdigit() else str(c) for c in group["channel_id"].unique()]
+                else:
+                    raise ValueError("dataset_names must be provided in prepare_params or search_results for generic satpy extractor.")
             else:
-                aoi_geom = group.geometry.unary_union
+                dataset_names = requested_dataset_names
 
-            if aoi_geom is None or aoi_geom.is_empty:
-                continue
+            for dataset_name in dataset_names:
+                # Resolve resolution
+                res_key = f"resolution_{dataset_name}"
+                if res_key in prepare_params:
+                    group_res = prepare_params[res_key]
+                elif resolution is not None:
+                    group_res = resolution
+                elif "resolution" in group.columns and not pd.isna(group["resolution"].iloc[0]):
+                    group_res = group["resolution"].iloc[0]
+                else:
+                    raise ValueError(f"Resolution not provided for dataset {dataset_name}.")
 
-            full_task = ExtractionTask(
-                assets=cast(GeoDataFrame[AssetSchema], group),
-                target_grid_d=self.target_grid_d,
-                target_grid_overlap=self.target_grid_overlap,
-                resolution=group_res,
-                uri=uri,
-                aoi=aoi_geom,
-            )
-            all_cells = list(full_task.overlapping_grid_cells)
-            if not all_cells:
-                continue
+                if target_aoi is not None:
+                    aoi_geom = target_aoi
+                elif hasattr(group, "union_all"):
+                    aoi_geom = group.union_all()
+                else:
+                    aoi_geom = group.geometry.unary_union
 
-            cell_chunks = [all_cells[i : i + cells_per_chunk] for i in range(0, len(all_cells), cells_per_chunk)]
-            total_chunks = len(cell_chunks)
+                if aoi_geom is None or aoi_geom.is_empty:
+                    continue
 
-            for chunk_idx, cells in enumerate(cell_chunks):
-                task = ExtractionTask(
+                full_task = ExtractionTask(
                     assets=cast(GeoDataFrame[AssetSchema], group),
                     target_grid_d=self.target_grid_d,
                     target_grid_overlap=self.target_grid_overlap,
                     resolution=group_res,
                     uri=uri,
                     aoi=aoi_geom,
-                    task_context={
-                        "prepare_params": prepare_params,
-                        "granule_id": str(granule_id),
-                        "chunk_id": chunk_idx,
-                        "total_chunks": total_chunks,
-                        "grid_cells": cells,
-                    },
                 )
-                tasks.append(task)
+                all_cells = list(full_task.overlapping_grid_cells)
+                if not all_cells:
+                    continue
+
+                cell_chunks = [all_cells[i : i + cells_per_chunk] for i in range(0, len(all_cells), cells_per_chunk)]
+                total_chunks = len(cell_chunks)
+
+                for chunk_idx, cells in enumerate(cell_chunks):
+                    task = ExtractionTask(
+                        assets=cast(GeoDataFrame[AssetSchema], group),
+                        target_grid_d=self.target_grid_d,
+                        target_grid_overlap=self.target_grid_overlap,
+                        resolution=group_res,
+                        uri=uri,
+                        aoi=aoi_geom,
+                        task_context={
+                            "prepare_params": prepare_params,
+                            "granule_id": str(granule_id),
+                            "chunk_id": chunk_idx,
+                            "total_chunks": total_chunks,
+                            "grid_cells": cells,
+                            "dataset_name": dataset_name,
+                        },
+                    )
+                    tasks.append(task)
 
         return tasks
 
@@ -250,6 +218,8 @@ class SatpyExtractor(Extractor, plugin_abstract=False):
         Returns:
             GeoDataFrame containing references to extracted artifacts.
         """
+        extract_params = dict(extract_params or {})
+        
         from pyresample.area_config import load_area_from_string
         from satpy.scene import Scene
         from aer.eoids import build_eoids_path
@@ -263,26 +233,33 @@ class SatpyExtractor(Extractor, plugin_abstract=False):
         logger.debug("file_downloaded", local_path=str(meta.local_path), engine="pyresample")
 
         nc_path = str(meta.local_path)
-        reader = detect_reader(nc_path)
-        info = parse_goes_filename(nc_path)
-        scn = Scene(filenames=[nc_path], reader=reader)
+        reader = extract_params.get("reader") or detect_reader(nc_path)
+        if reader:
+            scn = Scene(filenames=[nc_path], reader=reader)
+        else:
+            scn = Scene(filenames=[nc_path])
+            
         available_datasets = scn.available_dataset_names()
 
-        channel_id_list = [info["channel_id"]] if info.get("channel_id") else []
-        channel_names = map_channel_ids_to_satpy_names(channel_id_list, available_datasets)
-        if not channel_names:
-            raise ValueError(f"Could not map channel ID {info.get('channel_id')} to a dataset in {nc_path}")
-
-        channel_name = channel_names[0]
+        channel_name = meta.dataset_name
+        if channel_name not in available_datasets:
+            raise ValueError(
+                f"Requested dataset {channel_name} not available in {nc_path}. Available datasets: {available_datasets}"
+            )
 
         scn.load([channel_name], calibration=meta.calibration)
 
         grid_cells = self._get_grid_cells(extraction_task)
 
-        combo = self._detect_combo(meta.href)
-        combo_parts = combo.split("_")
-        eoids_sat = f"{combo_parts[0]}_{combo_parts[1]}" if len(combo_parts) >= 2 else "unknown"
-        eoids_prod = meta.collection.split("-")[-1]
+        eoids_sat = extract_params.get("satellite")
+        if not eoids_sat:
+            combo = self._detect_combo(meta.href)
+            combo_parts = combo.split("_")
+            eoids_sat = f"{combo_parts[0]}_{combo_parts[1]}" if len(combo_parts) >= 2 else "unknown"
+
+        eoids_prod = extract_params.get("product")
+        if not eoids_prod:
+            eoids_prod = meta.collection.split("-")[-1] if "-" in meta.collection else meta.collection
 
         artifact_rows = []
 

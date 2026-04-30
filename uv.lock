@@ -19,7 +19,7 @@ members = [
 [[package]]
 name = "aer-core"
 version = "5.1.0"
-source = { directory = "../aer/projects/aer-core" }
+source = { editable = "../aer/projects/aer-core" }
 dependencies = [
     { name = "attrs" },
     { name = "cattrs" },
@@ -56,7 +56,7 @@ dependencies = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "aer-core", directory = "../aer/projects/aer-core" }]
+requires-dist = [{ name = "aer-core", editable = "../aer/projects/aer-core" }]
 
 [[package]]
 name = "aer-extract-satpy-workspace"
@@ -80,7 +80,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aer-core", directory = "../aer/projects/aer-core" },
+    { name = "aer-core", editable = "../aer/projects/aer-core" },
     { name = "geopandas", specifier = ">=1.1.2,<2.0.0" },
     { name = "pandas", specifier = ">=3.0.1,<4.0.0" },
     { name = "rioxarray", specifier = ">=0.22.0,<0.23.0" },

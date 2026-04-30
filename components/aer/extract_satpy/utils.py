@@ -1,7 +1,7 @@
 import re
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 import cattrs
 from attrs import field, frozen, validators
@@ -24,9 +24,6 @@ KNOWN_GOES_SHAPES: dict[int, tuple[int, int]] = {
 }
 
 
-def validate_channel_id(instance, attribute, value):
-    if not value or value == "None":
-        raise ValueError("channel_id is required and cannot be empty")
 
 
 @frozen
@@ -48,7 +45,7 @@ class ExtractionArtifact:
 @frozen
 class SatpyExtractionMetadata:
     granule_id: str
-    channel_id: str = field(validator=validate_channel_id)
+    dataset_name: str
     collection: str
     start_time: datetime
     end_time: datetime
@@ -58,13 +55,6 @@ class SatpyExtractionMetadata:
     local_path: Path = field(converter=Path)
     local_dir: Path = field(converter=Path)
     calibration: str = field(default="counts")
-
-    @property
-    def dataset_name(self) -> str:
-        """Derive satpy dataset name (e.g. 'C01') from channel_id."""
-        if self.channel_id.isdigit():
-            return f"C{int(self.channel_id):02d}"
-        return self.channel_id
 
 
 # Create a converter instance for handling the structure
@@ -101,7 +91,7 @@ def create_metadata_from_row(row: Any, extra_params: dict, extraction_task: Any)
     """Prepare SatpyExtractionMetadata from a task asset row and parameters."""
     data = {
         "granule_id": row.get("granule_id", Path(row["href"]).name),
-        "channel_id": str(row.get("channel_id")),
+        "dataset_name": extraction_task.task_context.get("dataset_name") or extra_params.get("dataset_name", "unknown"),
         "collection": row["collection"],
         "start_time": row["start_time"],
         "end_time": row["end_time"],
@@ -155,76 +145,4 @@ def detect_combo(href: str) -> str:
     return f"{sat}_{domain}"
 
 
-def map_channel_ids_to_satpy_names(channel_ids: Sequence[str], available_names: Sequence[str]) -> Sequence[str]:
-    """Map channel IDs to satpy dataset names."""
-    result: list[str] = []
-    for cid in channel_ids:
-        if cid in available_names:
-            result.append(cid)
-        elif cid.isdigit():
-            padded = f"C{int(cid):02d}"
-            if padded in available_names:
-                result.append(padded)
-    return result
 
-
-def parse_goes_filename(filename: str) -> dict[str, Any]:
-    """Parse start/end times and band channel ID from a GOES-R filename."""
-    match = re.search(r"_s(\d{13})\d*_e(\d{13})\d*_c(\d{13})\d*\.nc", filename)
-    if not match:
-        return {}
-
-    start_str = match.group(1)
-    end_str = match.group(2)
-
-    try:
-        start_time = datetime.strptime(start_str, "%Y%j%H%M%S").replace(tzinfo=timezone.utc)
-        end_time = datetime.strptime(end_str, "%Y%j%H%M%S").replace(tzinfo=timezone.utc)
-    except ValueError:
-        return {}
-
-    # Extract band/channel ID from the filename (e.g. C01 → "1", C13 → "13")
-    band_match = re.search(r"-M\d+C(\d+)", filename)
-    channel_id = str(int(band_match.group(1))) if band_match else None
-
-    # Extract satellite ID (e.g. G16)
-    sat_match = re.search(r"_G(\d+)_", filename)
-    sat_id = int(sat_match.group(1)) if sat_match else None
-
-    if sat_id in [16, 19]:
-        sat = "goes_east"
-    elif sat_id in [17, 18]:
-        sat = "goes_west"
-    else:
-        sat = "unknown"
-
-    # Extract product/collection
-    product_match = re.search(r"OR_(.*?)-M\d+C\d+", filename)
-    if product_match:
-        product = product_match.group(1)
-    else:
-        product = "unknown"
-
-    domain = _parse_domain(product).lower() if product != "unknown" else "unknown"
-
-    return {
-        "start_time": start_time,
-        "end_time": end_time,
-        "channel_id": channel_id,
-        "sat_id": sat_id,
-        "sat": sat,
-        "product": product,
-        "domain": domain,
-    }
-
-
-def _parse_domain(collection: str) -> str:
-    """Parse the domain from a GOES product collection name."""
-    if not collection:
-        return "unknown"
-    domain = collection[-1]
-    if domain in ["C", "F", "M"]:
-        return domain
-    if "GLM-L2-LCFA" in collection:
-        return "F"
-    return "unknown"
