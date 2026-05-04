@@ -70,7 +70,11 @@ def create_extraction_artifact(
 
 
 def create_metadata_from_row(
-    row: Any, extra_params: dict, extraction_task: Any, dataset_name: str | None = None
+    row: Any,
+    extra_params: dict,
+    extraction_task: Any,
+    dataset_name: str | None = None,
+    collection: str | None = None,
 ) -> SatpyExtractionMetadata:
     """Prepare SatpyExtractionMetadata from a task asset row and parameters."""
     if dataset_name is None:
@@ -79,7 +83,7 @@ def create_metadata_from_row(
     data = {
         "granule_id": row.get("granule_id", Path(row["href"]).name),
         "dataset_name": dataset_name,
-        "collection": row["collection"],
+        "collection": collection if collection is not None else row["collection"],
         "start_time": row["start_time"],
         "end_time": row["end_time"],
         "source_ids": ",".join(extraction_task.assets["id"].astype(str).tolist()),

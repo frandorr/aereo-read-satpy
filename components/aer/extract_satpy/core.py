@@ -84,13 +84,17 @@ class SatpyExtractor(Extractor):
             **extract_params,
         }
 
-        first_row = extraction_task.assets.iloc[0]
-        collection = first_row["collection"]
+        # Gather all collections present in the task
+        all_collections = list(extraction_task.assets["collection"].unique())
+        joined_collection = ",".join(all_collections)
 
-        # Determine target variables from profile
+        # Determine target variables from profile for all collections
         variables = []
         if extraction_task.profile.collection_variables_map:
-            variables = list(extraction_task.profile.collection_variables_map.get(collection, []))
+            for collection in all_collections:
+                variables.extend(list(extraction_task.profile.collection_variables_map.get(collection, [])))
+            # Deduplicate while preserving order
+            variables = list(dict.fromkeys(variables))
 
         if not variables:
             dataset_name = params.get("dataset_name")
@@ -98,31 +102,69 @@ class SatpyExtractor(Extractor):
                 variables = [dataset_name]
 
         if not variables:
-            raise ValueError(f"No variables found in profile or params for collection {collection}")
+            raise ValueError(f"No variables found in profile or params for collections {joined_collection}")
 
-        # Use the first variable to initialize metadata and download
-        meta_init = create_metadata_from_row(first_row, params, extraction_task, dataset_name=variables[0])
+        # Extract s3_client if user passed it (for authenticated S3 downloads from Earthdata)
+        # Note: S3 direct access only works when running in AWS us-west-2 region
+        s3_client = params.get("s3_client")
 
-        # Download from S3 (or copy if local)
-        download_asset_safely(href=meta_init.href, local_path=meta_init.local_path)
+        # Extract http_session for HTTPS downloads (works from anywhere)
+        # Use earthaccess.get_requests_https_session() to create
+        http_session = params.get("http_session")
 
-        logger.debug("file_downloaded", local_path=str(meta_init.local_path), engine="pyresample")
+        # Extract optional custom downloader (e.g. earthaccess_downloader)
+        downloader = params.get("downloader")
 
-        nc_path = str(meta_init.local_path)
+        # Download every file in the task
+        all_local_paths = []
+        for _, row in extraction_task.assets.iterrows():
+            meta_row = create_metadata_from_row(row, params, extraction_task, collection=joined_collection)
+            # When a custom downloader is provided, prefer HTTPS URLs over S3
+            # so that the downloader receives a scheme it can handle.
+            href = meta_row.href
+            if downloader is not None:
+                https_url = row.get("https_url")
+                if https_url:
+                    href = https_url
+            download_asset_safely(
+                href=href,
+                local_path=meta_row.local_path,
+                s3_client=s3_client,
+                http_session=http_session,
+                downloader=downloader,
+            )
+            all_local_paths.append(meta_row.local_path)
+            logger.debug(
+                "file_downloaded",
+                local_path=str(meta_row.local_path),
+                engine="pyresample",
+            )
+
+        nc_paths = [str(p) for p in all_local_paths]
 
         # Get reader from profile extra_params or extract_params
         reader = params.get("reader")
         if reader:
-            scn = Scene(filenames=[nc_path], reader=reader)
+            scn = Scene(filenames=nc_paths, reader=reader)
         else:
-            scn = Scene(filenames=[nc_path])
+            scn = Scene(filenames=nc_paths)
+
+        # Initialize metadata using the first row for shared task-level values
+        first_row = extraction_task.assets.iloc[0]
+        meta_init = create_metadata_from_row(
+            first_row,
+            params,
+            extraction_task,
+            dataset_name=variables[0],
+            collection=joined_collection,
+        )
 
         available_datasets = scn.available_dataset_names()
 
         for var in variables:
             if var not in available_datasets:
                 raise ValueError(
-                    f"Requested dataset {var} not available in {nc_path}. Available datasets: {available_datasets}"
+                    f"Requested dataset {var} not available in {nc_paths}. Available datasets: {available_datasets}"
                 )
 
         scn.load(variables, calibration=meta_init.calibration)
@@ -142,7 +184,13 @@ class SatpyExtractor(Extractor):
 
         for var in variables:
             # Metadata for this specific variable
-            meta = create_metadata_from_row(first_row, params, extraction_task, dataset_name=var)
+            meta = create_metadata_from_row(
+                first_row,
+                params,
+                extraction_task,
+                dataset_name=var,
+                collection=joined_collection,
+            )
 
             for gc_ in grid_cells:
                 area_def_obj = gc_.area_def(meta.resolution, padding=padding)
@@ -202,11 +250,12 @@ class SatpyExtractor(Extractor):
         if not artifact_rows:
             raise ValueError(f"All grid cells failed for granule: {meta_init.granule_id}")
 
-        cleanup_asset_safely(
-            local_path=meta_init.local_path,
-            chunk_id=extraction_task.task_context.get("chunk_id"),
-            total_chunks=extraction_task.task_context.get("total_chunks", 1),
-        )
+        for local_path in all_local_paths:
+            cleanup_asset_safely(
+                local_path=local_path,
+                chunk_id=extraction_task.task_context.get("chunk_id"),
+                total_chunks=extraction_task.task_context.get("total_chunks", 1),
+            )
 
         gdf = gpd.GeoDataFrame(artifact_rows, geometry="geometry")
         return cast(GeoDataFrame[ArtifactSchema], ArtifactSchema.validate(gdf))
