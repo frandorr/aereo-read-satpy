@@ -1,5 +1,8 @@
+import gc
 import hashlib
 import warnings
+import zipfile
+from pathlib import Path
 from typing import Any, Sequence, cast, override
 
 import attrs
@@ -33,6 +36,15 @@ warnings.filterwarnings(
     category=RuntimeWarning,
     message="invalid value encountered in.*",
 )
+# Suppress noisy xarray chunk-alignment warnings emitted by satpy's NetCDF
+# reader (e.g. "The specified chunks separate the stored chunks along
+# dimension ...").  These are benign — satpy uses its own chunking strategy
+# and rechunks internally — but they flood the console during VIIRS reads.
+warnings.filterwarnings(
+    "ignore",
+    category=UserWarning,
+    message="The specified chunks separate the stored chunks along dimension.*",
+)
 
 
 class SatpyExtractor(Extractor):
@@ -61,6 +73,12 @@ class SatpyExtractor(Extractor):
     ) -> GeoDataFrame[ArtifactSchema]:
         """Extract using satpy Scene.resample() with pyresample AreaDefinitions.
 
+        Memory management: the Scene, resampled scenes, and DataArrays are
+        explicitly deleted after use.  ``gc.collect()`` is called at key
+        points to ensure dask graphs and xarray circular references are
+        reclaimed promptly — this is critical when ``max_batch_workers > 1``
+        because each worker process runs many tasks sequentially.
+
         Args:
             extraction_task: The task containing assets and grid cells to extract.
             extract_params: Dictionary of parameters. For example:
@@ -86,13 +104,22 @@ class SatpyExtractor(Extractor):
 
         # Gather all collections present in the task
         all_collections = list(extraction_task.assets["collection"].unique())
-        joined_collection = ",".join(all_collections)
+        # Use '+' as separator (not ',') because this string flows into EOIDS
+        # filenames via the prod-<value> field, and commas in paths break
+        # rasterio's format detection.
+        joined_collection = "+".join(sorted(all_collections))
 
         # Determine target variables from profile for all collections
         variables = []
         if extraction_task.profile.collection_variables_map:
             for collection in all_collections:
-                variables.extend(list(extraction_task.profile.collection_variables_map.get(collection, [])))
+                variables.extend(
+                    list(
+                        extraction_task.profile.collection_variables_map.get(
+                            collection, []
+                        )
+                    )
+                )
             # Deduplicate while preserving order
             variables = list(dict.fromkeys(variables))
 
@@ -102,7 +129,9 @@ class SatpyExtractor(Extractor):
                 variables = [dataset_name]
 
         if not variables:
-            raise ValueError(f"No variables found in profile or params for collections {joined_collection}")
+            raise ValueError(
+                f"No variables found in profile or params for collections {joined_collection}"
+            )
 
         # Extract s3_client if user passed it (for authenticated S3 downloads from Earthdata)
         # Note: S3 direct access only works when running in AWS us-west-2 region
@@ -118,7 +147,9 @@ class SatpyExtractor(Extractor):
         # Download every file in the task
         all_local_paths = []
         for _, row in extraction_task.assets.iterrows():
-            meta_row = create_metadata_from_row(row, params, extraction_task, collection=joined_collection)
+            meta_row = create_metadata_from_row(
+                row, params, extraction_task, collection=joined_collection
+            )
             # When a custom downloader is provided, prefer HTTPS URLs over S3
             # so that the downloader receives a scheme it can handle.
             href = meta_row.href
@@ -140,14 +171,29 @@ class SatpyExtractor(Extractor):
                 engine="pyresample",
             )
 
-        nc_paths = [str(p) for p in all_local_paths]
+        # Expand any zip archives (e.g. Sentinel-3 .SEN3 products) to their
+        # constituent netCDF files so Satpy can read them directly.
+        nc_paths: list[str] = []
+        for p in all_local_paths:
+            path = Path(p)
+            if path.suffix == ".zip":
+                extract_dir = path.parent / path.stem
+                if not extract_dir.exists():
+                    with zipfile.ZipFile(path, "r") as zf:
+                        zf.extractall(extract_dir)
+                sen3_dirs = [
+                    d for d in extract_dir.iterdir() if d.is_dir() and d.suffix == ".SEN3"
+                ]
+                if sen3_dirs:
+                    nc_files = list(sen3_dirs[0].glob("*.nc"))
+                    nc_paths.extend(str(f) for f in nc_files)
+                else:
+                    nc_paths.append(str(p))
+            else:
+                nc_paths.append(str(p))
 
         # Get reader from profile extra_params or extract_params
         reader = params.get("reader")
-        if reader:
-            scn = Scene(filenames=nc_paths, reader=reader)
-        else:
-            scn = Scene(filenames=nc_paths)
 
         # Initialize metadata using the first row for shared task-level values
         first_row = extraction_task.assets.iloc[0]
@@ -159,22 +205,16 @@ class SatpyExtractor(Extractor):
             collection=joined_collection,
         )
 
-        available_datasets = scn.available_dataset_names()
-
-        for var in variables:
-            if var not in available_datasets:
-                raise ValueError(
-                    f"Requested dataset {var} not available in {nc_paths}. Available datasets: {available_datasets}"
-                )
-
-        scn.load(variables, calibration=meta_init.calibration)
-
         grid_cells = self._get_grid_cells(extraction_task)
 
         eoids_sat = params.get("satellite", "unknown")
         eoids_prod = params.get("product")
         if not eoids_prod:
-            eoids_prod = meta_init.collection.split("-")[-1] if "-" in meta_init.collection else meta_init.collection
+            eoids_prod = (
+                meta_init.collection.split("-")[-1]
+                if "-" in meta_init.collection
+                else meta_init.collection
+            )
 
         artifact_rows = []
 
@@ -182,73 +222,124 @@ class SatpyExtractor(Extractor):
         resampling: str = params.get("resampling", "nearest")
         cache_dir: str | None = params.get("cache_dir", None)
 
-        for var in variables:
-            # Metadata for this specific variable
-            meta = create_metadata_from_row(
-                first_row,
-                params,
-                extraction_task,
-                dataset_name=var,
-                collection=joined_collection,
-            )
+        # --- Main extraction loop ---
+        # We wrap Scene creation in try/finally to guarantee cleanup even on
+        # errors, which is especially important for worker processes that
+        # handle multiple tasks sequentially.
+        scn: Scene | None = None
+        try:
+            if reader:
+                scn = Scene(filenames=nc_paths, reader=reader)
+            else:
+                scn = Scene(filenames=nc_paths)
 
-            for gc_ in grid_cells:
-                area_def_obj = gc_.area_def(meta.resolution, padding=padding)
-                utm_crs = gc_.utm_crs
+            available_datasets = scn.available_dataset_names()
 
-                with warnings.catch_warnings():
-                    warnings.filterwarnings(
-                        "ignore",
-                        message="You will likely lose important projection information",
-                        category=UserWarning,
-                        module="pyproj",
+            for var in variables:
+                if var not in available_datasets:
+                    raise ValueError(
+                        f"Requested dataset {var} not available in {nc_paths}. Available datasets: {available_datasets}"
                     )
-                    area_yaml = area_def_obj.to_yaml()
-                    target_area = load_area_from_string(area_yaml, area_def_obj.area_id)
 
-                    rsampled_scn = scn.resample(
-                        target_area,
-                        unload=False,
-                        generate=False,
-                        resampler=resampling,
-                        **({"cache_dir": cache_dir} if cache_dir else {}),
-                    )
-                cell_da = rsampled_scn[var]
-                cell_da = cell_da.rio.write_crs(utm_crs)
+            scn.load(variables, calibration=meta_init.calibration)
 
-                output_path = build_eoids_path(
-                    local_dir=meta.local_dir,
-                    cell_id=gc_.id(),
-                    start_time=meta.start_time,
-                    end_time=meta.end_time,
-                    satellite=eoids_sat,
-                    product=eoids_prod,
-                    band=meta.dataset_name,
-                    resolution=meta.resolution,
+            for var in variables:
+                # Metadata for this specific variable
+                meta = create_metadata_from_row(
+                    first_row,
+                    params,
+                    extraction_task,
+                    dataset_name=var,
+                    collection=joined_collection,
                 )
 
-                area_name = gc_.area_name(meta.resolution)
-                artifact_id = hashlib.md5(f"{meta.granule_id}_{area_name}_{var}".encode()).hexdigest()
+                for gc_ in grid_cells:
+                    area_def_obj = gc_.area_def(meta.resolution, padding=padding)
+                    utm_crs = gc_.utm_crs
 
-                if output_path.exists():
-                    artifact = create_extraction_artifact(artifact_id, meta, output_path, gc_)
-                    artifact_rows.append(attrs.asdict(artifact))
-                    continue
+                    rsampled_scn = None
+                    cell_da = None
+                    try:
+                        with warnings.catch_warnings():
+                            warnings.filterwarnings(
+                                "ignore",
+                                message="You will likely lose important projection information",
+                                category=UserWarning,
+                                module="pyproj",
+                            )
+                            area_yaml = area_def_obj.to_yaml()
+                            target_area = load_area_from_string(
+                                area_yaml, area_def_obj.area_id
+                            )
 
-                output_path.parent.mkdir(parents=True, exist_ok=True)
-                cell_da.rio.to_raster(
-                    str(output_path),
-                    driver="GTiff",
-                    compress="deflate",
-                    predictor=3,
-                    zlevel=1,
-                )
+                            rsampled_scn = scn.resample(
+                                target_area,
+                                unload=True,
+                                generate=False,
+                                resampler=resampling,
+                                **({"cache_dir": cache_dir} if cache_dir else {}),
+                            )
+                        cell_da = rsampled_scn[var]
+                        cell_da = cell_da.rio.write_crs(utm_crs)
 
-                artifact = create_extraction_artifact(artifact_id, meta, output_path, gc_)
-                artifact_rows.append(attrs.asdict(artifact))
+                        output_path = build_eoids_path(
+                            local_dir=meta.local_dir,
+                            cell_id=gc_.id(),
+                            start_time=meta.start_time,
+                            end_time=meta.end_time,
+                            satellite=eoids_sat,
+                            product=eoids_prod,
+                            band=meta.dataset_name,
+                            resolution=meta.resolution,
+                        )
+
+                        area_name = gc_.area_name(meta.resolution)
+                        artifact_id = hashlib.md5(
+                            f"{meta.granule_id}_{area_name}_{var}".encode()
+                        ).hexdigest()
+
+                        if output_path.exists():
+                            artifact = create_extraction_artifact(
+                                artifact_id, meta, output_path, gc_
+                            )
+                            artifact_rows.append(attrs.asdict(artifact))
+                            continue
+
+                        output_path.parent.mkdir(parents=True, exist_ok=True)
+                        cell_da.rio.to_raster(
+                            str(output_path),
+                            driver="GTiff",
+                            compress="deflate",
+                            predictor=3,
+                            zlevel=1,
+                        )
+
+                        artifact = create_extraction_artifact(
+                            artifact_id, meta, output_path, gc_
+                        )
+                        artifact_rows.append(attrs.asdict(artifact))
+                    finally:
+                        # Free the resampled scene and DataArray immediately.
+                        # These hold large numpy/dask arrays that must not
+                        # accumulate across grid-cell iterations.
+                        del cell_da, rsampled_scn
+
+                # After processing all grid cells for one variable, nudge the
+                # garbage collector to reclaim dask graphs and xarray internals
+                # that may hold circular references.
+                gc.collect()
+
+        finally:
+            # Unconditionally release the Scene and all its loaded datasets.
+            if scn is not None:
+                scn.unload()
+                del scn
+            gc.collect()
 
         if not artifact_rows:
-            raise ValueError(f"All grid cells failed for granule: {meta_init.granule_id}")
+            raise ValueError(
+                f"All grid cells failed for granule: {meta_init.granule_id}"
+            )
 
         for local_path in all_local_paths:
             cleanup_asset_safely(
