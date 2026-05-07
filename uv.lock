@@ -17,8 +17,8 @@ members = [
 ]
 
 [[package]]
-name = "aer-core"
-version = "5.1.0"
+name = "aer-eo"
+version = "1.0.0"
 source = { editable = "../aer/projects/aer-core" }
 dependencies = [
     { name = "attrs" },
@@ -49,21 +49,21 @@ requires-dist = [
 
 [[package]]
 name = "aer-extract-satpy"
-version = "0.1.0"
+version = "1.0.0"
 source = { editable = "projects/aer-extract-satpy" }
 dependencies = [
-    { name = "aer-core" },
+    { name = "aer-eo" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "aer-core", editable = "../aer/projects/aer-core" }]
+requires-dist = [{ name = "aer-eo", editable = "../aer/projects/aer-core" }]
 
 [[package]]
 name = "aer-extract-satpy-workspace"
 version = "1.2.0"
 source = { editable = "." }
 dependencies = [
-    { name = "aer-core" },
+    { name = "aer-eo" },
     { name = "geopandas" },
     { name = "pandas" },
     { name = "pyhdf" },
@@ -82,7 +82,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aer-core", editable = "../aer/projects/aer-core" },
+    { name = "aer-eo", editable = "../aer/projects/aer-core" },
     { name = "geopandas", specifier = ">=1.1.2" },
     { name = "pandas", specifier = ">=3.0.1" },
     { name = "pyhdf", specifier = ">=0.11.6" },

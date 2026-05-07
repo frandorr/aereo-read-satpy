@@ -12,7 +12,7 @@ authors = [{ name = "frandorr" }]
 requires-python = ">=3.13"
 
 dependencies = [
-    "aer-core",
+    "aer-eo",
 ]
 
 [project.urls]
