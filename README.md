@@ -1,129 +1,69 @@
-# 🚀 aer Plugin Template
+# 🚀 aer-extract-satpy
 
-Welcome to the **aer plugin template**! This repository is your starting point for building high-performance, modular plugins for the `aer` ecosystem. 
+The `aer-extract-satpy` plugin is an extraction component for the `aer` ecosystem. It leverages the powerful `satpy` library to process, resample, and composite satellite data from various sources into consistent grid cells.
 
-Powered by the [Polylith architecture](https://davidvujic.github.io/python-polylith-docs/setup/) and `uv` for lightning-fast dependency management, this template ensures your plugin is scalable, maintainable, and ready for production.
+Powered by the [Polylith architecture](https://davidvujic.github.io/python-polylith-docs/setup/) and `uv`, this plugin simplifies the processing of diverse Earth Observation formats.
 
 ---
 
-## ⚡ Quick Start
+## ✨ Features
 
-If you are new here, **start with the setup script**. It will bootstrap your environment, name your project, and create your first component automatically.
+*   **satpy Integration**: Uses `satpy.Scene` to load and process complex satellite data formats (like NetCDF, native formats, etc).
+*   **Advanced Resampling**: Supports `satpy` native resampling methods (e.g., nearest neighbor, bilinear) to reproject data onto standardized grids.
+*   **Compositing**: Can generate custom RGB composites and indices defined in `satpy` before exporting.
+*   **EOIDS Output**: Outputs standard artifacts following the EOIDS directory and filename conventions (`loc > date > sat`).
 
+---
+
+## 🏗️ Architecture
+
+This repository follows the **Polylith** workspace structure:
+
+*   **Components**: Core logic is located in `components/aer/extract_satpy/`.
+*   **Projects**: The deployable PyPI package is defined in `projects/aer-extract-satpy/`.
+*   **Tests**: Unit and integration tests in `test/`.
+
+---
+
+## 🛠️ Development Workflow
+
+### 1. Setup
+Initialize the environment and dependencies:
 ```bash
-chmod +x setup.sh
-./setup.sh
+uv sync
 ```
 
-<details>
-<summary><b>🔍 What does the setup script do?</b></summary>
-
-The `setup.sh` script automates the tedious parts of starting a new Polylith plugin:
-1.  **Validation**: Ensures your project name follows the `aer-` prefix rule.
-2.  **Environment**: Installs `uv` (if missing) and sets up the workspace dependencies.
-3.  **Scaffolding**: Creates your first **Component** (for code) and **Project** (for packaging).
-4.  **Configuration**: Generates a pre-configured `pyproject.toml` with standard entry points so `aer-core` can immediately find your plugin.
-5.  **Git Hooks**: Installs `prek` to ensure high-quality commits from day one.
-</details>
-
-> [!IMPORTANT]
-> The setup script is mandatory for new project initialization. It ensures consistent naming conventions (`aer-` prefix) and registers your plugin entry points correctly.
-
----
-
-## 🏗️ Architecture Overview
-
-This project uses a **Polylith** structure. Instead of a messy monolith, code is organized into:
-
-*   **Components**: Pure logic and functionality (found in `components/`).
-*   **Projects**: Deployable artifacts like PyPI packages (found in `projects/`).
-*   **Bases**: Public APIs or entry points (CLI, FastAPI, etc.).
-
-### Why Polylith?
-It allows you to share code between different projects within the same workspace perfectly, while keeping your deployments lean.
-
----
-
-## 📖 Reference Plugins
-
-If you want to see how production-ready plugins look in the wild, use these implementations as guides:
-- **Search Plugin Example**: [aer-search-aws-goes](https://github.com/frandorr/aer-search-aws-goes)
-- **Extraction Plugin Example**: [aer-extract-aws-goes](https://github.com/frandorr/aer-extract-aws-goes)
-
----
-
-## 🛠️ Development Workflow: Step-by-Step
-
-Once you've run the setup script, here is a step-by-step guide to building your new plugin:
-
-### 1. Identify Your Scaffolding
-The `setup.sh` wizard automatically creates the initial file structure in `components/aer/your_component/`. Inside, you will find a `core.py` that inherits from the correct base class:
-- `SearchProvider` for projects starting with `aer-search-`.
-- `Extractor` for projects starting with `aer-extract-`.
-
-### 2. Implement Plugin Logic
-Open `components/aer/your_component/core.py`.
-- **For Search Providers**: Override the `search()` method to return a GeoDataFrame matching the `AssetSchema`.
-- **For Extractors**: Override `prepare_for_extraction()`, `extract()`, and potentially `extract_batches()` to handle processing workflows and return an `ArtifactSchema` GeoDataFrame. 
-*(Hint: Peek into the [Reference Plugins](#-reference-plugins) to see exact implementations!)*
-
-### 3. Check Workspace Info
-See the state of your workspace, which components are used by which projects:
+### 2. Workspace Status
+Check the status of components and projects:
 ```bash
 uv run poly info
 ```
 
-### 4. Adding Dependencies
-Use `uv` to manage your environment. For example:
+### 3. Running Tests
 ```bash
-uv add requests          # Add to the workspace
-uv add --group dev pytest  # Add development tools
-```
-
-### 5. Running Tests
-Tests are enabled globally. Write your tests inside `components/aer/your_component/test/` and run them with:
-```bash
+# Run all tests
 uv run pytest
+
+# Run only fast, mocked tests
+uv run pytest -m "not integration"
 ```
 
 ---
 
-## 📦 Creating More Components (Advanced)
+## 🚀 Releasing
 
-If your plugin grows and you need to split logic into more components, you can use the Polylith CLI:
+This plugin uses [Conventional Commits](https://www.conventionalcommits.org/) and `python-semantic-release` for automated versioning.
 
-```bash
-# Create a new component
-uv run poly create component --name my_new_feature
-
-# Create a new project (if you want to ship a separate package)
-uv run poly create project --name aer-my-other-package
-```
-
----
-
-## 🚀 Releasing Plugins
-
-Releases are automated using [Conventional Commits](https://www.conventionalcommits.org/) and `python-semantic-release`.
-
-1.  **Commit with prefixes**: Use `feat:`, `fix:`, or `chore:` in your commit messages.
-2.  **Run the release script**:
+1.  Commit changes with prefixes like `feat:`, `fix:`, or `chore:`.
+2.  Run the release script:
     ```bash
-    # Release a specific project
-    python3 .agents/scripts/release.py aer-my-plugin
-
-    # Release all changed projects
-    python3 .agents/scripts/release.py --changed
+    python3 .agents/scripts/release.py aer-extract-satpy
     ```
 
-### 🤖 Agentic Workflow
-If you are working with **Antigravity** or another AI assistant, you can simply say:
-> "Release my plugin" or "Create a new release for aer-search-earthaccess"
-
-The assistant will use the `new-release` skill to handle the versioning, tagging, and pushing for you.
+The CI/CD pipeline in `.github/workflows/release.yml` will automatically build and publish the package to PyPI upon new tag creation.
 
 ---
 
 ## 📜 License
 
-This template is licensed under the [MIT License](LICENSE).
+This project is licensed under the [MIT License](LICENSE).
