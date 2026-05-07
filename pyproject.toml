@@ -11,7 +11,7 @@ requires-python = ">=3.13"
 license = "MIT"
 authors = [{ name = "Fran Dorr" }]
 dependencies = [
-    "aer-core",
+    "aer-eo",
     "geopandas>=1.1.2",
     "pandas>=3.0.1",
     "pyhdf>=0.11.6",
@@ -28,7 +28,7 @@ managed = true
 members = ["projects/*"]
 
 [tool.uv.sources]
-aer-core = { path = "/root/repos/aer/projects/aer-core", editable = true }
+aer-eo = { path = "/root/repos/aer/projects/aer-core", editable = true }
 
 [tool.hatch.metadata]
 allow-direct-references = true
