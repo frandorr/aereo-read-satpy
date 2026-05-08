@@ -49,7 +49,11 @@ profiles = [
         name="goes_band",
         resolution=2000,
         collection_variables_map={"ABI-L1b-RadF": [BAND]},
-        extra_params={"reader": "abi_l1b"},  # GOES ABI satpy reader
+        reader="abi_l1b",
+        padding=0,
+        resampling="nearest",
+        calibration="radiance",
+        satellite="G19",
     )
 ]
 
@@ -79,12 +83,9 @@ uri_path.mkdir(parents=True)
 print("Extracting...", flush=True)
 start_time = time.time()
 
-extract_params = {
-    "padding": 0,
-    "resampling": "nearest",
-    "calibration": "radiance",  # GOES ABI: "radiance", "reflectance", or "counts"
-    "satellite": "G19",  # For GOES-19 EOIDS naming
-}
+# extract_params is reserved for meta-level / tool-level parameters.
+# Domain-specific config (padding, calibration, reader, etc.) lives on the profile.
+extract_params = {}
 
 results_df = client.extract_batches(
     tasks,

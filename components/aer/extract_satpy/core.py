@@ -94,18 +94,18 @@ class SatpyExtractor(Extractor):
 
         extract_params = dict(extract_params or {})
 
-        # Build parameters from profile with explicit fields taking precedence
-        # over extra_params.  Domain-specific config (padding, calibration,
-        # reader, …) should live on the profile; extract_params is reserved
-        # for meta/tool-level parameters (credentials, downloader, etc.).
-        params = dict(extraction_task.profile.extra_params)
+        # Domain-specific config (padding, calibration, reader, …) should live
+        # on the profile; extract_params is reserved for meta/tool-level
+        # parameters (credentials, downloader, etc.).  Merging of
+        # profile.extract_params over batch extract_params happens upstream
+        # in Extractor.extract_batches().
+        params = dict(extract_params)
         for key in ("reader", "padding", "resampling", "calibration", "satellite"):
             val = getattr(extraction_task.profile, key)
             if val is not None:
                 params[key] = val
 
         params.update(extraction_task.prepare_params)
-        params.update(extract_params)
 
         # Gather all collections present in the task
         all_collections = list(extraction_task.assets["collection"].unique())
@@ -200,7 +200,7 @@ class SatpyExtractor(Extractor):
             else:
                 nc_paths.append(str(p))
 
-        # Get reader from profile extra_params or extract_params
+        # Get reader from params
         reader = params.get("reader")
 
         # Initialize metadata using the first row for shared task-level values
