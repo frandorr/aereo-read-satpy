@@ -99,3 +99,30 @@ def test_extract_prefers_profile_downloader_over_batch():
     assert mock_download.called
     call_kwargs = mock_download.call_args.kwargs
     assert call_kwargs["downloader"] is profile_downloader
+
+
+def test_extract_uses_passed_extract_params_directly():
+    """extract() uses the extract_params argument directly; profile.extract_params
+    merging happens upstream in Extractor.extract_batches()."""
+    profile = AerProfile(
+        name="test",
+        resolution=1000.0,
+        collections=["VJ202IMG"],
+        collection_variables_map={"VJ202IMG": ["I01"]},
+    )
+    task = _make_task(profile)
+
+    with patch("aer.extract_satpy.core.download_asset_safely") as mock_download:
+        mock_download.return_value = None
+        with patch("aer.extract_satpy.core.Scene") as mock_scene_cls:
+            mock_scene = MagicMock()
+            mock_scene.available_dataset_names.return_value = ["I01"]
+            mock_scene_cls.return_value = mock_scene
+
+            extractor = SatpyExtractor()
+            with pytest.raises(ValueError, match="All grid cells failed"):
+                extractor.extract(task, extract_params={"calibration": "radiance"})
+
+            mock_scene.load.assert_called_once()
+            call_kwargs = mock_scene.load.call_args.kwargs
+            assert call_kwargs["calibration"] == "radiance"
