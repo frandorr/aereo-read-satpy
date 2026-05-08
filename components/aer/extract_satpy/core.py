@@ -261,8 +261,13 @@ class SatpyExtractor(Extractor):
                     collection=joined_collection,
                 )
 
+                conform_to_shape = extraction_task.task_context.get("conform_to_shape")
                 for gc_ in grid_cells:
-                    area_def_obj = gc_.area_def(meta.resolution, padding=padding)
+                    area_def_obj = gc_.area_def(
+                        meta.resolution,
+                        padding=padding,
+                        conform_to=conform_to_shape,
+                    )
                     utm_crs = gc_.utm_crs
 
                     rsampled_scn = None

@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
 import geopandas as gpd
@@ -8,6 +8,7 @@ from shapely.geometry import Point
 
 from aer.interfaces.core import AerProfile, ExtractionTask
 from aer.extract_satpy.core import SatpyExtractor
+from aer.schemas import ArtifactSchema
 from pandera.typing.geopandas import GeoDataFrame
 
 
@@ -126,3 +127,124 @@ def test_extract_uses_passed_extract_params_directly():
             mock_scene.load.assert_called_once()
             call_kwargs = mock_scene.load.call_args.kwargs
             assert call_kwargs["calibration"] == "radiance"
+
+
+def _make_task_with_grid_cells(
+    profile: AerProfile,
+    grid_cells: list[Any],
+    task_context: dict[str, Any] | None = None,
+) -> ExtractionTask:
+    df = gpd.GeoDataFrame(
+        {
+            "id": ["asset1"],
+            "collection": ["VJ202IMG"],
+            "start_time": ["2023-01-01T00:00:00"],
+            "end_time": ["2023-01-01T00:01:00"],
+            "href": ["https://example.com/file.nc"],
+        },
+        geometry=[Point(0, 0)],
+    )
+    return ExtractionTask(
+        assets=cast(GeoDataFrame, df),
+        profile=profile,
+        uri=str(Path("/tmp/test_output")),
+        grid_cells=grid_cells,
+        task_context=task_context or {},
+    )
+
+
+def test_extract_passes_conform_to_from_task_context():
+    """When task_context contains conform_to_shape, area_def should receive it."""
+    profile = AerProfile(
+        name="test",
+        resolution=1000.0,
+        collections=["VJ202IMG"],
+        collection_variables_map={"VJ202IMG": ["I01"]},
+    )
+
+    mock_grid_cell = MagicMock()
+    mock_grid_cell.area_def.return_value = MagicMock()
+    mock_grid_cell.area_def.return_value.to_yaml.return_value = ""
+    mock_grid_cell.area_def.return_value.area_id = "test_area"
+    mock_grid_cell.utm_crs = "EPSG:32633"
+    mock_grid_cell.id.return_value = "cell_1"
+
+    task = _make_task_with_grid_cells(
+        profile, [mock_grid_cell], task_context={"conform_to_shape": (50, 60)}
+    )
+
+    with patch("aer.extract_satpy.core.download_asset_safely") as mock_download:
+        mock_download.return_value = None
+        with patch("aer.extract_satpy.core.Scene") as mock_scene_cls:
+            mock_scene = MagicMock()
+            mock_scene.available_dataset_names.return_value = ["I01"]
+            mock_scene_cls.return_value = mock_scene
+            with patch("aer.extract_satpy.core.load_area_from_string") as mock_load_area:
+                mock_load_area.return_value = MagicMock()
+                mock_resampled = MagicMock()
+                mock_resampled.__getitem__.return_value = MagicMock(
+                    rio=MagicMock(write_crs=MagicMock(return_value=MagicMock(
+                        rio=MagicMock(to_raster=MagicMock())
+                    )))
+                )
+                mock_scene.resample.return_value = mock_resampled
+
+                extractor = SatpyExtractor()
+                with patch("aer.extract_satpy.core.build_eoids_path", return_value=Path("/tmp/test.tif")):
+                    with patch("aer.extract_satpy.core.create_extraction_artifact") as mock_artifact:
+                        mock_artifact.return_value = MagicMock()
+                        with patch("aer.extract_satpy.core.attrs.asdict", return_value={"geometry": Point(0, 0)}):
+                            with patch.object(ArtifactSchema, "validate", side_effect=lambda x: x):
+                                extractor.extract(task)
+
+    mock_grid_cell.area_def.assert_called_once_with(
+        1000.0, padding=0, conform_to=(50, 60)
+    )
+
+
+def test_extract_uses_natural_shape_when_no_conform_to():
+    """When task_context has no conform_to_shape, area_def should use natural shape."""
+    profile = AerProfile(
+        name="test",
+        resolution=1000.0,
+        collections=["VJ202IMG"],
+        collection_variables_map={"VJ202IMG": ["I01"]},
+    )
+
+    mock_grid_cell = MagicMock()
+    mock_grid_cell.area_def.return_value = MagicMock()
+    mock_grid_cell.area_def.return_value.to_yaml.return_value = ""
+    mock_grid_cell.area_def.return_value.area_id = "test_area"
+    mock_grid_cell.utm_crs = "EPSG:32633"
+    mock_grid_cell.id.return_value = "cell_1"
+
+    task = _make_task_with_grid_cells(profile, [mock_grid_cell])
+    # No conform_to_shape in task_context
+
+    with patch("aer.extract_satpy.core.download_asset_safely") as mock_download:
+        mock_download.return_value = None
+        with patch("aer.extract_satpy.core.Scene") as mock_scene_cls:
+            mock_scene = MagicMock()
+            mock_scene.available_dataset_names.return_value = ["I01"]
+            mock_scene_cls.return_value = mock_scene
+            with patch("aer.extract_satpy.core.load_area_from_string") as mock_load_area:
+                mock_load_area.return_value = MagicMock()
+                mock_resampled = MagicMock()
+                mock_resampled.__getitem__.return_value = MagicMock(
+                    rio=MagicMock(write_crs=MagicMock(return_value=MagicMock(
+                        rio=MagicMock(to_raster=MagicMock())
+                    )))
+                )
+                mock_scene.resample.return_value = mock_resampled
+
+                extractor = SatpyExtractor()
+                with patch("aer.extract_satpy.core.build_eoids_path", return_value=Path("/tmp/test.tif")):
+                    with patch("aer.extract_satpy.core.create_extraction_artifact") as mock_artifact:
+                        mock_artifact.return_value = MagicMock()
+                        with patch("aer.extract_satpy.core.attrs.asdict", return_value={"geometry": Point(0, 0)}):
+                            with patch.object(ArtifactSchema, "validate", side_effect=lambda x: x):
+                                extractor.extract(task)
+
+    mock_grid_cell.area_def.assert_called_once_with(
+        1000.0, padding=0, conform_to=None
+    )
