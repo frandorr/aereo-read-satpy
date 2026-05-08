@@ -81,12 +81,11 @@ class SatpyExtractor(Extractor):
 
         Args:
             extraction_task: The task containing assets and grid cells to extract.
-            extract_params: Dictionary of parameters. For example:
-                extract_params= {
-                    "cache_dir": "/path/to/cache",
-                    "padding": 0,
-                    "resampling": "nearest",
-                }
+            extract_params: Meta-level or tool-level parameters (e.g.
+                ``downloader``, ``s3_client``, ``http_session``, ``cache_dir``).
+                Domain-specific configuration such as ``padding``,
+                ``resampling``, ``calibration``, ``reader``, and ``satellite``
+                should be defined on ``extraction_task.profile``.
 
         Returns:
             GeoDataFrame containing references to extracted artifacts.
@@ -95,12 +94,18 @@ class SatpyExtractor(Extractor):
 
         extract_params = dict(extract_params or {})
 
-        # Merge parameters from profile, prepare_params, and runtime
-        params = {
-            **extraction_task.profile.extra_params,
-            **extraction_task.prepare_params,
-            **extract_params,
-        }
+        # Build parameters from profile with explicit fields taking precedence
+        # over extra_params.  Domain-specific config (padding, calibration,
+        # reader, …) should live on the profile; extract_params is reserved
+        # for meta/tool-level parameters (credentials, downloader, etc.).
+        params = dict(extraction_task.profile.extra_params)
+        for key in ("reader", "padding", "resampling", "calibration", "satellite"):
+            val = getattr(extraction_task.profile, key)
+            if val is not None:
+                params[key] = val
+
+        params.update(extraction_task.prepare_params)
+        params.update(extract_params)
 
         # Gather all collections present in the task
         all_collections = list(extraction_task.assets["collection"].unique())
@@ -141,8 +146,11 @@ class SatpyExtractor(Extractor):
         # Use earthaccess.get_requests_https_session() to create
         http_session = params.get("http_session")
 
-        # Extract optional custom downloader (e.g. earthaccess_downloader)
-        downloader = params.get("downloader")
+        # Resolve downloader with per-profile precedence
+        downloader = (
+            extraction_task.profile.downloader
+            or extract_params.get("downloader")
+        )
 
         # Download every file in the task
         all_local_paths = []
