@@ -56,6 +56,7 @@ extraPaths = ["components/", "bases/"]
 
 [dependency-groups]
 dev = [
+    "basedpyright>=1.39.3",
     "polylith-cli>=1.45.3,<2.0.0",
     "pytest>=9.0.3,<10.0.0",
     "python-semantic-release>=10.5.3,<11.0.0",
