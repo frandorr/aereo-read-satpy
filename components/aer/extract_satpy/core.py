@@ -14,6 +14,7 @@ from aer.schemas import ArtifactSchema
 from collections.abc import Mapping
 from pandera.typing.geopandas import GeoDataFrame
 from structlog import get_logger
+from odc.geo.geobox import GeoBox
 from pyresample.area_config import load_area_from_string
 from satpy.scene import Scene
 from aer.eoids import build_eoids_path
@@ -22,6 +23,34 @@ from .utils import (
     create_extraction_artifact,
     create_metadata_from_row,
 )
+
+
+def _geobox_to_pyresample_yaml(geobox: GeoBox, area_id: str) -> str:
+    """Construct a pyresample-compatible YAML string from an odc-geo GeoBox."""
+    crs = geobox.crs
+    if crs is None:
+        raise ValueError(
+            f"Cannot convert GeoBox to pyresample YAML: GeoBox has no CRS"
+        )
+    epsg_code = crs.to_epsg()
+    if epsg_code is None:
+        raise ValueError(
+            f"Cannot convert GeoBox to pyresample YAML: CRS {geobox.crs} has no EPSG code"
+        )
+    ll = geobox.extent.boundingbox
+    return (
+        f"{area_id}:\n"
+        f"  description: Area defined for {area_id} in EPSG:{epsg_code}\n"
+        f"  projection:\n"
+        f"    EPSG: {epsg_code}\n"
+        f"  shape:\n"
+        f"    height: {geobox.shape.y}\n"
+        f"    width: {geobox.shape.x}\n"
+        f"  area_extent:\n"
+        f"    lower_left_xy: [{ll.left}, {ll.bottom}]\n"
+        f"    upper_right_xy: [{ll.right}, {ll.top}]\n"
+        f"    units: m\n"
+    )
 
 logger = get_logger()
 
@@ -280,10 +309,9 @@ class SatpyExtractor(Extractor):
                                 category=UserWarning,
                                 module="pyproj",
                             )
-                            area_yaml = area_def_obj.to_yaml()
-                            target_area = load_area_from_string(
-                                area_yaml, area_def_obj.area_id
-                            )
+                            area_id = gc_.area_name(meta.resolution)
+                            area_yaml = _geobox_to_pyresample_yaml(area_def_obj, area_id)
+                            target_area = load_area_from_string(area_yaml, area_id)
 
                             rsampled_scn = scn.resample(
                                 target_area,

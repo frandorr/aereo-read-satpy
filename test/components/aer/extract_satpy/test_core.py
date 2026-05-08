@@ -162,10 +162,13 @@ def test_extract_passes_conform_to_from_task_context():
         collection_variables_map={"VJ202IMG": ["I01"]},
     )
 
+    from odc.geo.geobox import GeoBox
+
     mock_grid_cell = MagicMock()
-    mock_grid_cell.area_def.return_value = MagicMock()
-    mock_grid_cell.area_def.return_value.to_yaml.return_value = ""
-    mock_grid_cell.area_def.return_value.area_id = "test_area"
+    mock_grid_cell.area_def.return_value = GeoBox.from_bbox(
+        (0, 0, 1000, 1000), "EPSG:32633", resolution=100
+    )
+    mock_grid_cell.area_name.return_value = "test_area"
     mock_grid_cell.utm_crs = "EPSG:32633"
     mock_grid_cell.id.return_value = "cell_1"
 
@@ -211,10 +214,13 @@ def test_extract_uses_natural_shape_when_no_conform_to():
         collection_variables_map={"VJ202IMG": ["I01"]},
     )
 
+    from odc.geo.geobox import GeoBox
+
     mock_grid_cell = MagicMock()
-    mock_grid_cell.area_def.return_value = MagicMock()
-    mock_grid_cell.area_def.return_value.to_yaml.return_value = ""
-    mock_grid_cell.area_def.return_value.area_id = "test_area"
+    mock_grid_cell.area_def.return_value = GeoBox.from_bbox(
+        (0, 0, 1000, 1000), "EPSG:32633", resolution=100
+    )
+    mock_grid_cell.area_name.return_value = "test_area"
     mock_grid_cell.utm_crs = "EPSG:32633"
     mock_grid_cell.id.return_value = "cell_1"
 
