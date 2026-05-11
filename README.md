@@ -15,6 +15,66 @@ Powered by the [Polylith architecture](https://davidvujic.github.io/python-polyl
 
 ---
 
+## 📖 Usage Example
+
+```python
+from datetime import datetime, timezone
+from pathlib import Path
+from shapely.geometry import box
+from aer.client import AerClient
+from aer.interfaces import AerProfile
+
+# Define an AOI over the Atlantic Ocean
+aoi = box(-60, 30, -50, 40)
+
+# 1. Create a profile that searches Earthdata and extracts with Satpy
+profile = AerProfile(
+    name="viirs_i1_band",
+    resolution=375,
+    collections=["VNP02IMG"],
+    collection_variables_map={"VNP02IMG": ["I01"]},
+    channels=["I01"],
+    satellite="NOAA21",
+    reader="viirs_l1b",
+    calibration="reflectance",
+    resampling="nearest",
+    plugin_hints={
+        "search": "search_earthaccess",
+        "extract": "extract_satpy",
+    },
+)
+
+# 2. Search for granules
+client = AerClient()
+search_results = client.search(
+    profiles=[profile],
+    intersects=aoi,
+    start_datetime=datetime(2025, 6, 1, 0, 0, tzinfo=timezone.utc),
+    end_datetime=datetime(2025, 6, 2, 0, 0, tzinfo=timezone.utc),
+)
+
+# 3. Prepare extraction tasks
+output_dir = Path("./extracted/viirs")
+tasks = client.prepare_for_extraction(
+    search_results=search_results,
+    target_aoi=aoi,
+    uri=str(output_dir),
+    profiles=[profile],
+    target_grid_dist=10_000,
+)
+
+# 4. Extract artifacts using the Satpy engine
+artifacts = client.extract_batches(
+    tasks,
+    extract_params={"max_workers": 2},
+)
+
+print(f"Extracted {len(artifacts)} artifacts")
+print(artifacts[["product", "cell_id", "path"]].head())
+```
+
+---
+
 ## 🏗️ Architecture
 
 This repository follows the **Polylith** workspace structure:
