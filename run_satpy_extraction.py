@@ -73,12 +73,14 @@ def main() -> None:
         ExtractionProfile(
             name="goes_band",
             resolution=2000,
-            collection_variables_map={"ABI-L1b-RadF": [BAND]},
-            reader="abi_l1b",
-            padding=0,
-            resampling="nearest",
-            calibration="radiance",
-            satellite="G19",
+            collections={"ABI-L1b-RadF": [BAND]},
+            extract_params={
+                "reader": "abi_l1b",
+                "padding": 0,
+                "resampling": "nearest",
+                "calibration": "radiance",
+                "satellite": "G19",
+            },
         )
     ]
 

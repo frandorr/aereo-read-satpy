@@ -129,11 +129,6 @@ class SatpyExtractor(Extractor):
         # profile.extract_params over batch extract_params happens upstream
         # in Extractor.extract_batches().
         params = dict(extract_params)
-        for key in ("reader", "padding", "resampling", "calibration", "satellite"):
-            val = getattr(extraction_task.profile, key)
-            if val is not None:
-                params[key] = val
-
         params.update(extraction_task.prepare_params)
 
         # Gather all collections present in the task
@@ -145,11 +140,11 @@ class SatpyExtractor(Extractor):
 
         # Determine target variables from profile for all collections
         variables = []
-        if extraction_task.profile.collection_variables_map:
+        if extraction_task.profile.collections:
             for collection in all_collections:
                 variables.extend(
                     list(
-                        extraction_task.profile.collection_variables_map.get(
+                        extraction_task.profile.collections.get(
                             collection, []
                         )
                     )
@@ -244,15 +239,6 @@ class SatpyExtractor(Extractor):
 
         grid_cells = self._get_grid_cells(extraction_task)
 
-        eoids_sat = params.get("satellite", "unknown")
-        eoids_prod = params.get("product")
-        if not eoids_prod:
-            eoids_prod = (
-                meta_init.collection.split("-")[-1]
-                if "-" in meta_init.collection
-                else meta_init.collection
-            )
-
         artifact_rows = []
 
         padding: int = int(params.get("padding", 0))
@@ -325,12 +311,12 @@ class SatpyExtractor(Extractor):
 
                         output_path = build_eoids_path(
                             local_dir=meta.local_dir,
+                            profile=extraction_task.profile,
                             cell_id=gc_.id(),
                             start_time=meta.start_time,
                             end_time=meta.end_time,
-                            satellite=eoids_sat,
-                            product=eoids_prod,
-                            band=meta.dataset_name,
+                            collection=meta.collection,
+                            variable=meta.dataset_name,
                             resolution=meta.resolution,
                         )
 
