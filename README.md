@@ -31,13 +31,12 @@ aoi = box(-60, 30, -50, 40)
 profile = AerProfile(
     name="viirs_i1_band",
     resolution=375,
-    collections=["VNP02IMG"],
-    collection_variables_map={"VNP02IMG": ["I01"]},
-    channels=["I01"],
-    satellite="NOAA21",
-    reader="viirs_l1b",
-    calibration="reflectance",
-    resampling="nearest",
+    collections={"VNP02IMG": ["I01"]},
+    extract_params={
+        "reader": "viirs_l1b",
+        "calibration": "reflectance",
+        "resampling": "nearest",
+    },
     plugin_hints={
         "search": "search_earthaccess",
         "extract": "extract_satpy",

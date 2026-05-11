@@ -37,8 +37,7 @@ def test_extract_uses_profile_downloader():
     profile = AerProfile(
         name="test",
         resolution=1000.0,
-        collections=["VJ202IMG"],
-        collection_variables_map={"VJ202IMG": ["I01"]},
+        collections={"VJ202IMG": ["I01"]},
         downloader=mock_downloader,
     )
     task = _make_task(profile)
@@ -60,8 +59,7 @@ def test_extract_falls_back_to_batch_downloader():
     profile = AerProfile(
         name="test",
         resolution=1000.0,
-        collections=["VJ202IMG"],
-        collection_variables_map={"VJ202IMG": ["I01"]},
+        collections={"VJ202IMG": ["I01"]},
     )
     task = _make_task(profile)
 
@@ -83,8 +81,7 @@ def test_extract_prefers_profile_downloader_over_batch():
     profile = AerProfile(
         name="test",
         resolution=1000.0,
-        collections=["VJ202IMG"],
-        collection_variables_map={"VJ202IMG": ["I01"]},
+        collections={"VJ202IMG": ["I01"]},
         downloader=profile_downloader,
     )
     task = _make_task(profile)
@@ -108,8 +105,7 @@ def test_extract_uses_passed_extract_params_directly():
     profile = AerProfile(
         name="test",
         resolution=1000.0,
-        collections=["VJ202IMG"],
-        collection_variables_map={"VJ202IMG": ["I01"]},
+        collections={"VJ202IMG": ["I01"]},
     )
     task = _make_task(profile)
 
@@ -158,8 +154,7 @@ def test_extract_passes_conform_to_from_task_context():
     profile = AerProfile(
         name="test",
         resolution=1000.0,
-        collections=["VJ202IMG"],
-        collection_variables_map={"VJ202IMG": ["I01"]},
+        collections={"VJ202IMG": ["I01"]},
     )
 
     from odc.geo.geobox import GeoBox
@@ -210,8 +205,7 @@ def test_extract_uses_natural_shape_when_no_conform_to():
     profile = AerProfile(
         name="test",
         resolution=1000.0,
-        collections=["VJ202IMG"],
-        collection_variables_map={"VJ202IMG": ["I01"]},
+        collections={"VJ202IMG": ["I01"]},
     )
 
     from odc.geo.geobox import GeoBox
