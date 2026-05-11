@@ -5,10 +5,20 @@ build-backend = "hatchling.build"
 [project]
 name = "aer-extract-satpy-workspace"
 version = "1.2.0"
-description = "A template code repo for aer plugins"
+description = "aer plugin for Satpy-based data extraction"
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.12"
 license = "Apache-2.0"
+keywords = ["satellite", "remote-sensing", "earth-observation", "aer", "plugin"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Atmospheric Science",
+]
 authors = [{ name = "Fran Dorr" }]
 dependencies = [
     "aer-eo",
@@ -20,6 +30,12 @@ dependencies = [
     "satpy>=0.60.0",
     "structlog>=25.5.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/frandorr/aer-extract-satpy"
+Repository = "https://github.com/frandorr/aer-extract-satpy"
+Issues = "https://github.com/frandorr/aer-extract-satpy/issues"
+Documentation = "https://frandorr.github.io/aer-extract-satpy"
 
 [tool.uv]
 managed = true
