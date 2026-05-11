@@ -7,9 +7,20 @@ name = "aer-extract-satpy"
 version = "1.0.0"
 description = "Polylith project for the extract-satpy plugin"
 readme = "README.md"
+license = "Apache-2.0"
+keywords = ["satellite", "remote-sensing", "earth-observation", "aer", "plugin"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Atmospheric Science",
+]
 authors = [{ name = "frandorr" }]
 
-requires-python = ">=3.13"
+requires-python = ">=3.12"
 
 dependencies = [
     "aer-eo",
@@ -18,9 +29,10 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Aer Extract Satpy/aer-extract-satpy"
-Issues = "https://github.com/Aer Extract Satpy/aer-extract-satpy/issues"
-Repository = "https://github.com/Aer Extract Satpy/aer-extract-satpy"
+Homepage = "https://github.com/frandorr/aer-extract-satpy"
+Issues = "https://github.com/frandorr/aer-extract-satpy/issues"
+Repository = "https://github.com/frandorr/aer-extract-satpy"
+Documentation = "https://frandorr.github.io/aer-extract-satpy"
 
 [project.entry-points."aer.plugins"]
 extract_satpy = "aer.extract_satpy.core:SatpyExtractor"
