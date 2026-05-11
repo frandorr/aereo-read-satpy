@@ -44,7 +44,7 @@ managed = true
 members = ["projects/*"]
 
 [tool.uv.sources]
-aer-eo = { path = "/root/repos/aer/projects/aer-core", editable = true }
+aer-eo = { path = "../aer/projects/aer-core", editable = true }
 
 [tool.hatch.metadata]
 allow-direct-references = true
