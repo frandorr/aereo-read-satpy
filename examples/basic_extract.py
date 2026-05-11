@@ -1,0 +1,88 @@
+"""
+Basic extraction example for aer-extract-satpy.
+
+Runs the full AER pipeline:
+1. Search Earthdata for VIIRS VNP02IMG granules over the Atlantic.
+2. Prepare extraction tasks on a 10 km grid.
+3. Extract artifacts using the Satpy engine.
+"""
+
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+from shapely.geometry import box
+from aer.client import AerClient
+from aer.interfaces import AerProfile
+
+
+def main():
+    # Check for Earthdata credentials
+    if not (
+        (os.getenv("EARTHDATA_USERNAME") and os.getenv("EARTHDATA_PASSWORD"))
+        or os.path.exists(os.path.expanduser("~/.netrc"))
+    ):
+        print("Warning: Earthdata credentials not found.")
+        print("Set EARTHDATA_USERNAME / EARTHDATA_PASSWORD env vars or create ~/.netrc")
+        return
+
+    # Define an AOI over the Atlantic Ocean
+    aoi = box(-60, 30, -50, 40)
+
+    # Create a profile that searches Earthdata and extracts with Satpy
+    profile = AerProfile(
+        name="viirs_i1_band",
+        resolution=375,
+        collections=["VNP02IMG"],
+        collection_variables_map={"VNP02IMG": ["I01"]},
+        channels=["I01"],
+        satellite="NOAA21",
+        reader="viirs_l1b",
+        calibration="reflectance",
+        resampling="nearest",
+        plugin_hints={
+            "search": "search_earthaccess",
+            "extract": "extract_satpy",
+        },
+    )
+
+    # 1. Search for granules
+    client = AerClient()
+    search_results = client.search(
+        profiles=[profile],
+        intersects=aoi,
+        start_datetime=datetime(2025, 6, 1, 0, 0, tzinfo=timezone.utc),
+        end_datetime=datetime(2025, 6, 2, 0, 0, tzinfo=timezone.utc),
+    )
+    print(f"Found {len(search_results)} granules")
+
+    if len(search_results) == 0:
+        print("No granules found. Try a different date or AOI.")
+        return
+
+    # 2. Prepare extraction tasks
+    output_dir = Path("./extracted/viirs")
+    tasks = client.prepare_for_extraction(
+        search_results=search_results,
+        target_aoi=aoi,
+        uri=str(output_dir),
+        profiles=[profile],
+        target_grid_dist=10_000,
+    )
+    print(f"Prepared {len(tasks)} extraction tasks")
+
+    if len(tasks) == 0:
+        print("No extraction tasks prepared.")
+        return
+
+    # 3. Extract artifacts using the Satpy engine
+    artifacts = client.extract_batches(
+        tasks,
+        extract_params={"max_workers": 2},
+    )
+    print(f"Extracted {len(artifacts)} artifacts")
+    if len(artifacts) > 0:
+        print(artifacts[["product", "cell_id", "path"]].head())
+
+
+if __name__ == "__main__":
+    main()
