@@ -7,7 +7,9 @@ from pathlib import Path
 from typing import Any, Sequence, cast, override
 
 import attrs
+import numpy as np
 import rioxarray  # noqa: F401
+import shapely.ops
 import xarray as xr
 from aer.asset_downloader import cleanup_asset_safely, download_asset_safely
 from aer.eoids import build_eoids_path
@@ -16,6 +18,7 @@ from aer.schemas import ArtifactSchema
 from odc.geo.geobox import GeoBox
 from pandera.typing.geopandas import GeoDataFrame
 from pyresample.area_config import load_area_from_string
+from pyresample.geometry import SwathDefinition
 from satpy.scene import Scene
 from structlog import get_logger
 
@@ -71,6 +74,80 @@ warnings.filterwarnings(
     category=UserWarning,
     message="The specified chunks separate the stored chunks along dimension.*",
 )
+
+
+def _crop_swath_to_cells(
+    scn: Scene,
+    variables: Sequence[str],
+    extraction_task: ExtractionTask,
+    meta: Any,
+) -> None:
+    """Crop all loaded datasets to the bounding box of the task's grid cells.
+
+    Only applies when datasets are on a ``SwathDefinition``. Gridded scenes
+    (``AreaDefinition``) are left untouched. The crop is performed once per
+    task, before the per-cell ``resample()`` loop.
+    """
+    if not variables:
+        return
+
+    sample_ds = scn[variables[0]]
+    area = sample_ds.attrs.get("area")
+    if not isinstance(area, SwathDefinition):
+        return
+
+    padding = extraction_task.profile.padding or 0
+    target_grid_margin = extraction_task.grid_config.target_grid_margin
+    conform_to_shape = extraction_task.profile.conform_to
+
+    extents: list[Any] = []
+    for gc_ in extraction_task.grid_cells:
+        area_def_obj = gc_.area_def(
+            meta.resolution,
+            padding=padding,
+            margin=target_grid_margin,
+            conform_to=conform_to_shape,
+        )
+        wgs84_extent = area_def_obj.extent.to_crs("EPSG:4326")
+        extents.append(wgs84_extent.geom)
+
+    if not extents:
+        return
+
+    union = shapely.ops.unary_union(extents)
+    bounds = union.bounds  # (min_lon, min_lat, max_lon, max_lat)
+
+    if bounds[0] > bounds[2]:
+        logger.warning("swath_crop_antimeridian_skip", bounds=bounds)
+        return
+
+    swath = area
+    lats = swath.lats
+    lons = swath.lons
+
+    row_mask = (lats >= bounds[1]) & (lats <= bounds[3])
+    col_mask = (lons >= bounds[0]) & (lons <= bounds[2])
+
+    rows = np.where(np.asarray(row_mask.any(axis=1)))[0]
+    cols = np.where(np.asarray(col_mask.any(axis=0)))[0]
+
+    if rows.size == 0 or cols.size == 0:
+        logger.warning("swath_crop_no_overlap", bounds=bounds)
+        return
+
+    row_slice = slice(int(rows[0]), int(rows[-1]) + 1)
+    col_slice = slice(int(cols[0]), int(cols[-1]) + 1)
+
+    cropped_lons = lons[row_slice, col_slice]
+    cropped_lats = lats[row_slice, col_slice]
+    cropped_swath = SwathDefinition(lons=cropped_lons, lats=cropped_lats)
+
+    for ds_name, ds in scn.items():
+        if ds.shape[-2:] != lons.shape:
+            continue
+        cropped_ds = ds[row_slice, col_slice]
+        cropped_ds.attrs["area"] = cropped_swath
+        scn[ds_name] = cropped_ds
 
 
 class SatpyExtractor(Extractor):
@@ -236,6 +313,8 @@ class SatpyExtractor(Extractor):
                     )
 
             scn.load(variables, calibration=meta_init.calibration)
+
+            _crop_swath_to_cells(scn, variables, extraction_task, meta_init)
 
             conform_to_shape = extraction_task.profile.conform_to
             for gc_ in grid_cells:

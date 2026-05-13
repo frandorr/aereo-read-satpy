@@ -9,7 +9,7 @@ import xarray as xr
 from shapely.geometry import Point, Polygon
 
 from aer.interfaces.core import AerProfile, ExtractionTask, GridConfig
-from aer.extract_satpy.core import SatpyExtractor
+from aer.extract_satpy.core import SatpyExtractor, _crop_swath_to_cells
 from aer.schemas import ArtifactSchema
 from pandera.typing.geopandas import GeoDataFrame
 
@@ -440,3 +440,183 @@ def test_extract_no_longer_merges_prepare_params():
         grid_config=gc,
     )
     assert not hasattr(task, "prepare_params")
+
+
+def _make_mock_extraction_task(grid_cells: list[Any]) -> MagicMock:
+    task = MagicMock()
+    task.grid_cells = grid_cells
+    task.profile.padding = 0
+    task.profile.conform_to = None
+    task.grid_config.target_grid_margin = 0.0
+    return task
+
+
+def _make_mock_meta(resolution: float = 1000.0) -> MagicMock:
+    meta = MagicMock()
+    meta.resolution = resolution
+    return meta
+
+
+def test_crop_swath_detects_swath_definition():
+    """When the scene is on a SwathDefinition, datasets are cropped."""
+    from pyresample.geometry import SwathDefinition
+
+    lons = xr.DataArray(np.linspace(-10, 10, 100).reshape(10, 10), dims=("y", "x"))
+    lats = xr.DataArray(np.linspace(30, 50, 100).reshape(10, 10), dims=("y", "x"))
+    swath = SwathDefinition(lons=lons, lats=lats)
+
+    ds = xr.DataArray(np.zeros((10, 10)), dims=("y", "x"), attrs={"area": swath})
+    scn = MagicMock()
+    scn.__getitem__ = lambda self, k: ds
+    scn.items.return_value = [("I01", ds)]
+
+    # Mock grid cell covering the center of the swath (lon ~0, lat ~40)
+    mock_gc = MagicMock()
+    from odc.geo.geobox import GeoBox
+
+    mock_gc.area_def.return_value = GeoBox.from_bbox(
+        (-5, 35, 5, 45), "EPSG:4326", resolution=0.1
+    )
+
+    task = _make_mock_extraction_task([mock_gc])
+    meta = _make_mock_meta()
+
+    _crop_swath_to_cells(scn, ["I01"], task, meta)
+
+    # The dataset should have been sliced and area replaced
+    assert scn.__setitem__.called
+    call_args = scn.__setitem__.call_args
+    assert call_args[0][0] == "I01"
+    cropped_ds = call_args[0][1]
+    assert isinstance(cropped_ds.attrs["area"], SwathDefinition)
+    assert cropped_ds.shape == cropped_ds.attrs["area"].lons.shape
+
+
+def test_crop_swath_skips_area_definition():
+    """When the scene is on an AreaDefinition, no cropping occurs."""
+    from pyresample.geometry import AreaDefinition
+
+    area = AreaDefinition(
+        "test",
+        "test",
+        "test",
+        {"proj": "latlong", "datum": "WGS84"},
+        10,
+        10,
+        (-10, 30, 10, 50),
+    )
+    ds = xr.DataArray(np.zeros((10, 10)), dims=("y", "x"), attrs={"area": area})
+    scn = MagicMock()
+    scn.__getitem__ = lambda self, k: ds
+    scn.items.return_value = [("C01", ds)]
+
+    mock_gc = MagicMock()
+    from odc.geo.geobox import GeoBox
+
+    mock_gc.area_def.return_value = GeoBox.from_bbox(
+        (0, 0, 1000, 1000), "EPSG:32633", resolution=100
+    )
+
+    task = _make_mock_extraction_task([mock_gc])
+    meta = _make_mock_meta()
+
+    _crop_swath_to_cells(scn, ["C01"], task, meta)
+
+    scn.__setitem__.assert_not_called()
+
+
+def test_crop_swath_falls_back_on_antimeridian():
+    """If cell union spans antimeridian, pre-crop is skipped with a warning."""
+    from pyresample.geometry import SwathDefinition
+
+    lons = xr.DataArray(np.linspace(-10, 10, 100).reshape(10, 10), dims=("y", "x"))
+    lats = xr.DataArray(np.linspace(30, 50, 100).reshape(10, 10), dims=("y", "x"))
+    swath = SwathDefinition(lons=lons, lats=lats)
+
+    ds = xr.DataArray(np.zeros((10, 10)), dims=("y", "x"), attrs={"area": swath})
+    scn = MagicMock()
+    scn.__getitem__ = lambda self, k: ds
+    scn.items.return_value = [("I01", ds)]
+
+    mock_gc = MagicMock()
+    from odc.geo.geobox import GeoBox
+
+    mock_gc.area_def.return_value = GeoBox.from_bbox(
+        (0, 0, 1000, 1000), "EPSG:32633", resolution=100
+    )
+
+    task = _make_mock_extraction_task([mock_gc])
+    meta = _make_mock_meta()
+
+    with patch("aer.extract_satpy.core.logger") as mock_logger:
+        with patch("aer.extract_satpy.core.shapely.ops.unary_union") as mock_union:
+            mock_union.return_value.bounds = (170, -10, -170, 10)
+            _crop_swath_to_cells(scn, ["I01"], task, meta)
+
+    mock_logger.warning.assert_called_once()
+    assert "swath_crop_antimeridian_skip" in mock_logger.warning.call_args[0][0]
+    scn.__setitem__.assert_not_called()
+
+
+def test_crop_swath_falls_back_on_zero_overlap():
+    """If cells do not overlap swath, pre-crop is skipped with a warning."""
+    from pyresample.geometry import SwathDefinition
+
+    lons = xr.DataArray(np.linspace(-10, 10, 100).reshape(10, 10), dims=("y", "x"))
+    lats = xr.DataArray(np.linspace(30, 50, 100).reshape(10, 10), dims=("y", "x"))
+    swath = SwathDefinition(lons=lons, lats=lats)
+
+    ds = xr.DataArray(np.zeros((10, 10)), dims=("y", "x"), attrs={"area": swath})
+    scn = MagicMock()
+    scn.__getitem__ = lambda self, k: ds
+    scn.items.return_value = [("I01", ds)]
+
+    mock_gc = MagicMock()
+    from odc.geo.geobox import GeoBox
+
+    # Cell far from the swath (swath is at lat 30-50, lon -10 to 10)
+    mock_gc.area_def.return_value = GeoBox.from_bbox(
+        (100, 60, 110, 70), "EPSG:4326", resolution=0.1
+    )
+
+    task = _make_mock_extraction_task([mock_gc])
+    meta = _make_mock_meta()
+
+    with patch("aer.extract_satpy.core.logger") as mock_logger:
+        _crop_swath_to_cells(scn, ["I01"], task, meta)
+
+    mock_logger.warning.assert_called_once()
+    assert "swath_crop_no_overlap" in mock_logger.warning.call_args[0][0]
+    scn.__setitem__.assert_not_called()
+
+
+def test_crop_swath_skips_shape_mismatch():
+    """Datasets whose trailing 2D shape does not match geolocation are left untouched."""
+    from pyresample.geometry import SwathDefinition
+
+    lons = xr.DataArray(np.linspace(-10, 10, 100).reshape(10, 10), dims=("y", "x"))
+    lats = xr.DataArray(np.linspace(30, 50, 100).reshape(10, 10), dims=("y", "x"))
+    swath = SwathDefinition(lons=lons, lats=lats)
+
+    ds_match = xr.DataArray(np.zeros((10, 10)), dims=("y", "x"), attrs={"area": swath})
+    ds_mismatch = xr.DataArray(np.zeros((5, 5)), dims=("y", "x"), attrs={"area": swath})
+
+    scn = MagicMock()
+    scn.__getitem__ = lambda self, k: ds_match
+    scn.items.return_value = [("I01", ds_match), ("I02", ds_mismatch)]
+
+    mock_gc = MagicMock()
+    from odc.geo.geobox import GeoBox
+
+    mock_gc.area_def.return_value = GeoBox.from_bbox(
+        (-5, 35, 5, 45), "EPSG:4326", resolution=0.1
+    )
+
+    task = _make_mock_extraction_task([mock_gc])
+    meta = _make_mock_meta()
+
+    _crop_swath_to_cells(scn, ["I01"], task, meta)
+
+    # Only I01 should have been set; I02 skipped due to shape mismatch
+    assert scn.__setitem__.call_count == 1
+    assert scn.__setitem__.call_args[0][0] == "I01"
