@@ -620,3 +620,106 @@ def test_crop_swath_skips_shape_mismatch():
     # Only I01 should have been set; I02 skipped due to shape mismatch
     assert scn.__setitem__.call_count == 1
     assert scn.__setitem__.call_args[0][0] == "I01"
+
+
+def test_extract_crops_swath_before_resample(tmp_path):
+    """Integration smoke test: swath datasets are cropped before resample()."""
+    from pyresample.geometry import SwathDefinition
+
+    # Create 10x10 swath
+    lons = xr.DataArray(np.linspace(-10, 10, 100).reshape(10, 10), dims=("y", "x"))
+    lats = xr.DataArray(np.linspace(30, 50, 100).reshape(10, 10), dims=("y", "x"))
+    swath = SwathDefinition(lons=lons, lats=lats)
+    ds = xr.DataArray(np.zeros((10, 10)), dims=("y", "x"), attrs={"area": swath})
+
+    class FakeScene:
+        def __init__(self, datasets: dict[str, xr.DataArray]):
+            self._data = datasets
+            self.resample_called = False
+
+        def __getitem__(self, key: str) -> xr.DataArray:
+            return self._data[key]
+
+        def __setitem__(self, key: str, value: xr.DataArray) -> None:
+            self._data[key] = value
+
+        def items(self) -> list[tuple[str, xr.DataArray]]:
+            return list(self._data.items())
+
+        def available_dataset_names(self) -> list[str]:
+            return list(self._data.keys())
+
+        def load(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def resample(self, *args: Any, **kwargs: Any) -> Any:
+            self.resample_called = True
+
+            class FakeResampled:
+                def __getitem__(_self: Any, var: str) -> xr.DataArray:  # noqa: N805
+                    return _make_real_da(1, var)
+
+            return FakeResampled()
+
+        def unload(self) -> None:
+            pass
+
+    profile = AerProfile(
+        name="test",
+        resolution=1000.0,
+        collections={"VJ202IMG": ["I01"]},
+    )
+
+    mock_grid_cell = MagicMock()
+    mock_grid_cell.geom = Polygon([(0, 0), (1, 0), (1, 1), (0, 1)])
+    mock_grid_cell.utm_crs = "EPSG:32633"
+    mock_grid_cell.area_name.return_value = "test_area"
+    mock_grid_cell.id.return_value = "cell_1"
+    mock_grid_cell.D = 10000
+    mock_grid_cell.utm_footprint = Polygon([(0, 0), (1, 0), (1, 1), (0, 1)])
+
+    from odc.geo.geobox import GeoBox
+
+    mock_grid_cell.area_def.return_value = GeoBox.from_bbox(
+        (-5, 35, 5, 45), "EPSG:4326", resolution=0.1
+    )
+
+    df = gpd.GeoDataFrame(
+        {
+            "id": ["asset1"],
+            "collection": ["VJ202IMG"],
+            "start_time": ["2023-01-01T00:00:00"],
+            "end_time": ["2023-01-01T00:01:00"],
+            "href": ["https://example.com/file.nc"],
+        },
+        geometry=[Point(0, 0)],
+    )
+    gc = GridConfig(target_grid_dist=10_000)
+    task = ExtractionTask(
+        assets=cast(GeoDataFrame, df),
+        profile=profile,
+        uri=str(tmp_path),
+        grid_cells=[mock_grid_cell],
+        grid_config=gc,
+        task_context={},
+    )
+
+    fake_scene = FakeScene({"I01": ds})
+
+    with patch("aer.extract_satpy.core.download_asset_safely") as mock_download:
+        mock_download.return_value = None
+        with patch("aer.extract_satpy.core.Scene") as mock_scene_cls:
+            mock_scene_cls.return_value = fake_scene
+            with patch("aer.extract_satpy.core.load_area_from_string") as mock_load_area:
+                mock_load_area.return_value = MagicMock()
+                with patch("aer.extract_satpy.core.cleanup_asset_safely"):
+                    with patch.object(ArtifactSchema, "validate", side_effect=lambda x: x):
+                        extractor = SatpyExtractor()
+                        artifact_df = extractor.extract(task)
+
+    assert fake_scene.resample_called
+    cropped_ds = fake_scene._data["I01"]
+    assert cropped_ds.shape != (10, 10)
+    assert isinstance(cropped_ds.attrs["area"], SwathDefinition)
+    assert cropped_ds.attrs["area"].lons.shape == cropped_ds.shape
+    assert len(artifact_df) == 1
