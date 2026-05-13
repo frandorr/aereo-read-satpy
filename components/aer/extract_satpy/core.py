@@ -7,6 +7,7 @@ from typing import Any, Sequence, cast, override
 
 import attrs
 import rioxarray  # noqa: F401
+import xarray as xr
 
 from aer.interfaces import ExtractionTask, Extractor
 from aer.asset_downloader import cleanup_asset_safely, download_asset_safely
@@ -266,95 +267,98 @@ class SatpyExtractor(Extractor):
 
             scn.load(variables, calibration=meta_init.calibration)
 
-            for var in variables:
-                # Metadata for this specific variable
+            conform_to_shape = extraction_task.task_context.get("conform_to_shape")
+            for gc_ in grid_cells:
+                # Metadata for this grid cell (shared across all variables)
                 meta = create_metadata_from_row(
                     first_row,
                     params,
                     extraction_task,
-                    dataset_name=var,
+                    dataset_name=variables[0],
                     collection=joined_collection,
                 )
 
-                conform_to_shape = extraction_task.task_context.get("conform_to_shape")
-                for gc_ in grid_cells:
-                    area_def_obj = gc_.area_def(
-                        meta.resolution,
-                        padding=padding,
-                        conform_to=conform_to_shape,
-                    )
-                    utm_crs = gc_.utm_crs
+                area_def_obj = gc_.area_def(
+                    meta.resolution,
+                    padding=padding,
+                    conform_to=conform_to_shape,
+                )
+                utm_crs = gc_.utm_crs
 
-                    rsampled_scn = None
-                    cell_da = None
-                    try:
-                        with warnings.catch_warnings():
-                            warnings.filterwarnings(
-                                "ignore",
-                                message="You will likely lose important projection information",
-                                category=UserWarning,
-                                module="pyproj",
-                            )
-                            area_id = gc_.area_name(meta.resolution)
-                            area_yaml = _geobox_to_pyresample_yaml(area_def_obj, area_id)
-                            target_area = load_area_from_string(area_yaml, area_id)
+                rsampled_scn = None
+                cell_das: list[Any] = []
+                try:
+                    with warnings.catch_warnings():
+                        warnings.filterwarnings(
+                            "ignore",
+                            message="You will likely lose important projection information",
+                            category=UserWarning,
+                            module="pyproj",
+                        )
+                        area_id = gc_.area_name(meta.resolution)
+                        area_yaml = _geobox_to_pyresample_yaml(area_def_obj, area_id)
+                        target_area = load_area_from_string(area_yaml, area_id)
 
-                            rsampled_scn = scn.resample(
-                                target_area,
-                                unload=True,
-                                generate=False,
-                                resampler=resampling,
-                                **({"cache_dir": cache_dir} if cache_dir else {}),
-                            )
+                        rsampled_scn = scn.resample(
+                            target_area,
+                            unload=True,
+                            generate=False,
+                            resampler=resampling,
+                            **({"cache_dir": cache_dir} if cache_dir else {}),
+                        )
+
+                    for var in variables:
                         cell_da = rsampled_scn[var]
                         cell_da = cell_da.rio.write_crs(utm_crs)
+                        cell_das.append(cell_da)
 
-                        output_path = build_eoids_path(
-                            local_dir=meta.local_dir,
-                            profile=extraction_task.profile,
-                            cell_id=gc_.id(),
-                            start_time=meta.start_time,
-                            end_time=meta.end_time,
-                            collection=meta.collection,
-                            variable=meta.dataset_name,
-                            resolution=meta.resolution,
-                        )
+                    output_path = build_eoids_path(
+                        local_dir=meta.local_dir,
+                        profile=extraction_task.profile,
+                        cell_id=gc_.id(),
+                        start_time=meta.start_time,
+                        end_time=meta.end_time,
+                        collection=meta.collection,
+                        variable=meta.dataset_name,
+                        resolution=meta.resolution,
+                    )
 
-                        area_name = gc_.area_name(meta.resolution)
-                        artifact_id = hashlib.md5(
-                            f"{meta.granule_id}_{area_name}_{var}".encode()
-                        ).hexdigest()
+                    area_name = gc_.area_name(meta.resolution)
+                    artifact_id = hashlib.md5(
+                        f"{meta.granule_id}_{area_name}_{'+'.join(variables)}".encode()
+                    ).hexdigest()
 
-                        if output_path.exists():
-                            artifact = create_extraction_artifact(
-                                artifact_id, meta, output_path, gc_
-                            )
-                            artifact_rows.append(attrs.asdict(artifact))
-                            continue
-
-                        output_path.parent.mkdir(parents=True, exist_ok=True)
-                        cell_da.rio.to_raster(
-                            str(output_path),
-                            driver="GTiff",
-                            compress="deflate",
-                            predictor=3,
-                            zlevel=1,
-                        )
-
+                    if output_path.exists():
                         artifact = create_extraction_artifact(
                             artifact_id, meta, output_path, gc_
                         )
                         artifact_rows.append(attrs.asdict(artifact))
-                    finally:
-                        # Free the resampled scene and DataArray immediately.
-                        # These hold large numpy/dask arrays that must not
-                        # accumulate across grid-cell iterations.
-                        del cell_da, rsampled_scn
+                        continue
 
-                # After processing all grid cells for one variable, nudge the
-                # garbage collector to reclaim dask graphs and xarray internals
-                # that may hold circular references.
-                gc.collect()
+                    output_path.parent.mkdir(parents=True, exist_ok=True)
+                    stacked = xr.concat(cell_das, dim="band")
+                    stacked.rio.to_raster(
+                        str(output_path),
+                        driver="GTiff",
+                        compress="deflate",
+                        predictor=3,
+                        zlevel=1,
+                    )
+
+                    artifact = create_extraction_artifact(
+                        artifact_id, meta, output_path, gc_
+                    )
+                    artifact_rows.append(attrs.asdict(artifact))
+                finally:
+                    # Free the resampled scene and DataArrays immediately.
+                    # These hold large numpy/dask arrays that must not
+                    # accumulate across grid-cell iterations.
+                    del cell_das, rsampled_scn
+
+            # After processing all grid cells, nudge the garbage collector
+            # to reclaim dask graphs and xarray internals that may hold
+            # circular references.
+            gc.collect()
 
         finally:
             # Unconditionally release the Scene and all its loaded datasets.
