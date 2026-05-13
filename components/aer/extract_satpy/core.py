@@ -78,20 +78,6 @@ class SatpyExtractor(Extractor):
 
     supported_collections: Sequence[str] = []
 
-    def __init__(self, target_grid_d: int = 10_000, target_grid_overlap: bool = False):
-        self._target_grid_d = target_grid_d
-        self._target_grid_overlap = target_grid_overlap
-
-    @property
-    @override
-    def target_grid_d(self) -> int:
-        return self._target_grid_d
-
-    @property
-    @override
-    def target_grid_overlap(self) -> bool:
-        return self._target_grid_overlap
-
     def extract(
         self,
         extraction_task: ExtractionTask,
