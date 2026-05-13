@@ -168,6 +168,13 @@ class SatpyExtractor(Extractor):
         reclaimed promptly — this is critical when ``max_batch_workers > 1``
         because each worker process runs many tasks sequentially.
 
+        Swath-based scenes (e.g. VIIRS, MODIS, Sentinel-3 OLCI/SLSTR) are
+        automatically pre-cropped to the bounding box of the task's grid-cell
+        union before the per-cell ``resample()`` loop. This avoids redundant
+        full-swath projection for every cell. Gridded scenes (e.g. GOES ABI)
+        are unaffected. Pre-crop is skipped when the cell union spans the
+        antimeridian or does not overlap the swath.
+
         Args:
             extraction_task: The task containing assets and grid cells to extract.
             extract_params: Meta-level or tool-level parameters (e.g.
