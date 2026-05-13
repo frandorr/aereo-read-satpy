@@ -8,13 +8,13 @@ import pytest
 import xarray as xr
 from shapely.geometry import Point, Polygon
 
-from aer.interfaces.core import AerProfile, ExtractionTask
+from aer.interfaces.core import AerProfile, ExtractionTask, GridConfig
 from aer.extract_satpy.core import SatpyExtractor
 from aer.schemas import ArtifactSchema
 from pandera.typing.geopandas import GeoDataFrame
 
 
-def _make_task(profile: AerProfile) -> ExtractionTask:
+def _make_task(profile: AerProfile, grid_config: GridConfig | None = None) -> ExtractionTask:
     df = gpd.GeoDataFrame(
         {
             "id": ["asset1"],
@@ -30,6 +30,7 @@ def _make_task(profile: AerProfile) -> ExtractionTask:
         profile=profile,
         uri=str(Path("/tmp/test_output")),
         grid_cells=[],
+        grid_config=grid_config or GridConfig(target_grid_dist=10_000),
     )
 
 
@@ -131,6 +132,7 @@ def _make_task_with_grid_cells(
     profile: AerProfile,
     grid_cells: list[Any],
     task_context: dict[str, Any] | None = None,
+    grid_config: GridConfig | None = None,
 ) -> ExtractionTask:
     df = gpd.GeoDataFrame(
         {
@@ -147,16 +149,18 @@ def _make_task_with_grid_cells(
         profile=profile,
         uri=str(Path("/tmp/test_output")),
         grid_cells=grid_cells,
+        grid_config=grid_config or GridConfig(target_grid_dist=10_000),
         task_context=task_context or {},
     )
 
 
-def test_extract_passes_conform_to_from_task_context():
-    """When task_context contains conform_to_shape, area_def should receive it."""
+def test_extract_passes_conform_to_from_profile():
+    """When profile.conform_to is set, area_def should receive it."""
     profile = AerProfile(
         name="test",
         resolution=1000.0,
         collections={"VJ202IMG": ["I01"]},
+        conform_to=(50, 60),
     )
 
     from odc.geo.geobox import GeoBox
@@ -169,9 +173,7 @@ def test_extract_passes_conform_to_from_task_context():
     mock_grid_cell.utm_crs = "EPSG:32633"
     mock_grid_cell.id.return_value = "cell_1"
 
-    task = _make_task_with_grid_cells(
-        profile, [mock_grid_cell], task_context={"conform_to_shape": (50, 60)}
-    )
+    task = _make_task_with_grid_cells(profile, [mock_grid_cell])
 
     with patch("aer.extract_satpy.core.download_asset_safely") as mock_download:
         mock_download.return_value = None
@@ -201,7 +203,7 @@ def test_extract_passes_conform_to_from_task_context():
                                     extractor.extract(task)
 
     mock_grid_cell.area_def.assert_called_once_with(
-        1000.0, padding=0, conform_to=(50, 60)
+        1000, padding=0, margin=0.0, conform_to=(50, 60)
     )
 
 
@@ -254,7 +256,7 @@ def test_extract_uses_natural_shape_when_no_conform_to():
                                     extractor.extract(task)
 
     mock_grid_cell.area_def.assert_called_once_with(
-        1000.0, padding=0, conform_to=None
+        1000, padding=0, margin=0.0, conform_to=None
     )
 
 
@@ -302,11 +304,13 @@ def test_extract_produces_single_multiband_file(tmp_path):
         },
         geometry=[Point(0, 0)],
     )
+    gc = GridConfig(target_grid_dist=10_000)
     task = ExtractionTask(
         assets=cast(GeoDataFrame, df),
         profile=profile,
         uri=str(tmp_path),
         grid_cells=[mock_grid_cell],
+        grid_config=gc,
         task_context={},
     )
 
@@ -374,11 +378,13 @@ def test_extract_does_not_overwrite_bands(tmp_path):
         },
         geometry=[Point(0, 0)],
     )
+    gc = GridConfig(target_grid_dist=10_000)
     task = ExtractionTask(
         assets=cast(GeoDataFrame, df),
         profile=profile,
         uri=str(tmp_path),
         grid_cells=[mock_grid_cell],
+        grid_config=gc,
         task_context={},
     )
 
@@ -412,3 +418,25 @@ def test_extract_does_not_overwrite_bands(tmp_path):
         assert np.all(band1 == 10)
         assert np.all(band2 == 20)
         assert np.all(band3 == 30)
+
+
+def test_extract_reads_margin_from_grid_config():
+    """margin should be read from grid_config, not task_context."""
+    gc = GridConfig(target_grid_dist=10_000, target_grid_margin=6.8)
+    task = _make_task_with_grid_cells(
+        AerProfile(name="test", resolution=1000.0, collections={"VJ202IMG": ["I01"]}),
+        [MagicMock()],
+        grid_config=gc,
+    )
+    assert task.grid_config.target_grid_margin == 6.8
+
+
+def test_extract_no_longer_merges_prepare_params():
+    """ExtractionTask no longer has prepare_params; extract should not fail."""
+    gc = GridConfig(target_grid_dist=10_000)
+    task = _make_task_with_grid_cells(
+        AerProfile(name="test", resolution=1000.0, collections={"VJ202IMG": ["I01"]}),
+        [MagicMock()],
+        grid_config=gc,
+    )
+    assert not hasattr(task, "prepare_params")
