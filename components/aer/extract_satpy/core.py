@@ -2,23 +2,22 @@ import gc
 import hashlib
 import warnings
 import zipfile
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Sequence, cast, override
 
 import attrs
 import rioxarray  # noqa: F401
 import xarray as xr
-
-from aer.interfaces import ExtractionTask, Extractor
 from aer.asset_downloader import cleanup_asset_safely, download_asset_safely
+from aer.eoids import build_eoids_path
+from aer.interfaces import ExtractionTask, Extractor
 from aer.schemas import ArtifactSchema
-from collections.abc import Mapping
-from pandera.typing.geopandas import GeoDataFrame
-from structlog import get_logger
 from odc.geo.geobox import GeoBox
+from pandera.typing.geopandas import GeoDataFrame
 from pyresample.area_config import load_area_from_string
 from satpy.scene import Scene
-from aer.eoids import build_eoids_path
+from structlog import get_logger
 
 from .utils import (
     create_extraction_artifact,
@@ -30,14 +29,10 @@ def _geobox_to_pyresample_yaml(geobox: GeoBox, area_id: str) -> str:
     """Construct a pyresample-compatible YAML string from an odc-geo GeoBox."""
     crs = geobox.crs
     if crs is None:
-        raise ValueError(
-            f"Cannot convert GeoBox to pyresample YAML: GeoBox has no CRS"
-        )
+        raise ValueError(f"Cannot convert GeoBox to pyresample YAML: GeoBox has no CRS")
     epsg_code = crs.to_epsg()
     if epsg_code is None:
-        raise ValueError(
-            f"Cannot convert GeoBox to pyresample YAML: CRS {geobox.crs} has no EPSG code"
-        )
+        raise ValueError(f"Cannot convert GeoBox to pyresample YAML: CRS {geobox.crs} has no EPSG code")
     ll = geobox.extent.boundingbox
     return (
         f"{area_id}:\n"
@@ -52,6 +47,7 @@ def _geobox_to_pyresample_yaml(geobox: GeoBox, area_id: str) -> str:
         f"    upper_right_xy: [{ll.right}, {ll.top}]\n"
         f"    units: m\n"
     )
+
 
 logger = get_logger()
 
@@ -130,7 +126,10 @@ class SatpyExtractor(Extractor):
         # profile.extract_params over batch extract_params happens upstream
         # in Extractor.extract_batches().
         params = dict(extract_params)
-        params.update(extraction_task.prepare_params)
+
+        conform_to_shape = extraction_task.profile.conform_to
+        target_grid_margin = extraction_task.grid_config.target_grid_margin
+        padding = extraction_task.profile.padding or 0
 
         # Gather all collections present in the task
         all_collections = list(extraction_task.assets["collection"].unique())
@@ -143,13 +142,7 @@ class SatpyExtractor(Extractor):
         variables = []
         if extraction_task.profile.collections:
             for collection in all_collections:
-                variables.extend(
-                    list(
-                        extraction_task.profile.collections.get(
-                            collection, []
-                        )
-                    )
-                )
+                variables.extend(list(extraction_task.profile.collections.get(collection, [])))
             # Deduplicate while preserving order
             variables = list(dict.fromkeys(variables))
 
@@ -159,9 +152,7 @@ class SatpyExtractor(Extractor):
                 variables = [dataset_name]
 
         if not variables:
-            raise ValueError(
-                f"No variables found in profile or params for collections {joined_collection}"
-            )
+            raise ValueError(f"No variables found in profile or params for collections {joined_collection}")
 
         # Extract s3_client if user passed it (for authenticated S3 downloads from Earthdata)
         # Note: S3 direct access only works when running in AWS us-west-2 region
@@ -172,17 +163,12 @@ class SatpyExtractor(Extractor):
         http_session = params.get("http_session")
 
         # Resolve downloader with per-profile precedence
-        downloader = (
-            extraction_task.profile.downloader
-            or extract_params.get("downloader")
-        )
+        downloader = extraction_task.profile.downloader or extract_params.get("downloader")
 
         # Download every file in the task
         all_local_paths = []
         for _, row in extraction_task.assets.iterrows():
-            meta_row = create_metadata_from_row(
-                row, params, extraction_task, collection=joined_collection
-            )
+            meta_row = create_metadata_from_row(row, params, extraction_task, collection=joined_collection)
             # When a custom downloader is provided, prefer HTTPS URLs over S3
             # so that the downloader receives a scheme it can handle.
             href = meta_row.href
@@ -214,9 +200,7 @@ class SatpyExtractor(Extractor):
                 if not extract_dir.exists():
                     with zipfile.ZipFile(path, "r") as zf:
                         zf.extractall(extract_dir)
-                sen3_dirs = [
-                    d for d in extract_dir.iterdir() if d.is_dir() and d.suffix == ".SEN3"
-                ]
+                sen3_dirs = [d for d in extract_dir.iterdir() if d.is_dir() and d.suffix == ".SEN3"]
                 if sen3_dirs:
                     nc_files = list(sen3_dirs[0].glob("*.nc"))
                     nc_paths.extend(str(f) for f in nc_files)
@@ -242,7 +226,7 @@ class SatpyExtractor(Extractor):
 
         artifact_rows = []
 
-        padding: int = int(params.get("padding", 0))
+        print("MARGIN:", target_grid_margin)
         resampling: str = params.get("resampling", "nearest")
         cache_dir: str | None = params.get("cache_dir", None)
 
@@ -267,7 +251,7 @@ class SatpyExtractor(Extractor):
 
             scn.load(variables, calibration=meta_init.calibration)
 
-            conform_to_shape = extraction_task.task_context.get("conform_to_shape")
+            conform_to_shape = extraction_task.profile.conform_to
             for gc_ in grid_cells:
                 # Metadata for this grid cell (shared across all variables)
                 meta = create_metadata_from_row(
@@ -281,6 +265,7 @@ class SatpyExtractor(Extractor):
                 area_def_obj = gc_.area_def(
                     meta.resolution,
                     padding=padding,
+                    margin=target_grid_margin,
                     conform_to=conform_to_shape,
                 )
                 utm_crs = gc_.utm_crs
@@ -329,9 +314,7 @@ class SatpyExtractor(Extractor):
                     ).hexdigest()
 
                     if output_path.exists():
-                        artifact = create_extraction_artifact(
-                            artifact_id, meta, output_path, gc_
-                        )
+                        artifact = create_extraction_artifact(artifact_id, meta, output_path, gc_)
                         artifact_rows.append(attrs.asdict(artifact))
                         continue
 
@@ -345,9 +328,7 @@ class SatpyExtractor(Extractor):
                         zlevel=1,
                     )
 
-                    artifact = create_extraction_artifact(
-                        artifact_id, meta, output_path, gc_
-                    )
+                    artifact = create_extraction_artifact(artifact_id, meta, output_path, gc_)
                     artifact_rows.append(attrs.asdict(artifact))
                 finally:
                     # Free the resampled scene and DataArrays immediately.
@@ -368,9 +349,7 @@ class SatpyExtractor(Extractor):
             gc.collect()
 
         if not artifact_rows:
-            raise ValueError(
-                f"All grid cells failed for granule: {meta_init.granule_id}"
-            )
+            raise ValueError(f"All grid cells failed for granule: {meta_init.granule_id}")
 
         for local_path in all_local_paths:
             cleanup_asset_safely(
