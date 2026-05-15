@@ -22,9 +22,11 @@ from pyresample.geometry import SwathDefinition
 from satpy.scene import Scene
 from structlog import get_logger
 
-from .utils import (
+from .config import (
+    SatpyConfig,
     create_extraction_artifact,
     create_metadata_from_row,
+    resolve_config,
 )
 
 
@@ -193,70 +195,28 @@ class SatpyExtractor(Extractor):
         """
         import geopandas as gpd
 
-        extract_params = dict(extract_params or {})
-
-        # Domain-specific config (padding, calibration, reader, …) should live
-        # on the profile; extract_params is reserved for meta/tool-level
-        # parameters (credentials, downloader, etc.).  Merging of
-        # profile.extract_params over batch extract_params happens upstream
-        # in Extractor.extract_batches().
-        params = dict(extract_params)
-
-        conform_to_shape = extraction_task.profile.conform_to
-        target_grid_margin = extraction_task.grid_config.target_grid_margin
-        padding = extraction_task.profile.padding or 0
-
-        # Gather all collections present in the task
-        all_collections = list(extraction_task.assets["collection"].unique())
-        # Use '+' as separator (not ',') because this string flows into EOIDS
-        # filenames via the prod-<value> field, and commas in paths break
-        # rasterio's format detection.
-        joined_collection = "+".join(sorted(all_collections))
-
-        # Determine target variables from profile for all collections
-        variables = []
-        if extraction_task.profile.collections:
-            for collection in all_collections:
-                variables.extend(list(extraction_task.profile.collections.get(collection, [])))
-            # Deduplicate while preserving order
-            variables = list(dict.fromkeys(variables))
-
-        if not variables:
-            dataset_name = params.get("dataset_name")
-            if dataset_name:
-                variables = [dataset_name]
-
-        if not variables:
-            raise ValueError(f"No variables found in profile or params for collections {joined_collection}")
-
-        # Extract s3_client if user passed it (for authenticated S3 downloads from Earthdata)
-        # Note: S3 direct access only works when running in AWS us-west-2 region
-        s3_client = params.get("s3_client")
-
-        # Extract http_session for HTTPS downloads (works from anywhere)
-        # Use earthaccess.get_requests_https_session() to create
-        http_session = params.get("http_session")
-
-        # Resolve downloader with per-profile precedence
-        downloader = extraction_task.profile.downloader or extract_params.get("downloader")
+        config = resolve_config(extraction_task, dict(extract_params or {}))
+        # Keep a shallow copy of extract_params for metadata helpers that
+        # expect a plain dict (calibration, reader, etc.).
+        params = dict(extract_params or {})
 
         # Download every file in the task
         all_local_paths = []
         for _, row in extraction_task.assets.iterrows():
-            meta_row = create_metadata_from_row(row, params, extraction_task, collection=joined_collection)
+            meta_row = create_metadata_from_row(row, params, extraction_task, collection=config.joined_collection)
             # When a custom downloader is provided, prefer HTTPS URLs over S3
             # so that the downloader receives a scheme it can handle.
             href = meta_row.href
-            if downloader is not None:
+            if config.downloader is not None:
                 https_url = row.get("https_url")
                 if https_url:
                     href = https_url
             download_asset_safely(
                 href=href,
                 local_path=meta_row.local_path,
-                s3_client=s3_client,
-                http_session=http_session,
-                downloader=downloader,
+                s3_client=config.s3_client,
+                http_session=config.http_session,
+                downloader=config.downloader,
             )
             all_local_paths.append(meta_row.local_path)
             logger.debug(
@@ -284,26 +244,19 @@ class SatpyExtractor(Extractor):
             else:
                 nc_paths.append(str(p))
 
-        # Get reader from params
-        reader = params.get("reader")
-
         # Initialize metadata using the first row for shared task-level values
         first_row = extraction_task.assets.iloc[0]
         meta_init = create_metadata_from_row(
             first_row,
             params,
             extraction_task,
-            dataset_name=variables[0],
-            collection=joined_collection,
+            dataset_name=config.variables[0],
+            collection=config.joined_collection,
         )
 
         grid_cells = self._get_grid_cells(extraction_task)
 
         artifact_rows = []
-
-        print("MARGIN:", target_grid_margin)
-        resampling: str = params.get("resampling", "nearest")
-        cache_dir: str | None = params.get("cache_dir", None)
 
         # --- Main extraction loop ---
         # We wrap Scene creation in try/finally to guarantee cleanup even on
@@ -311,39 +264,38 @@ class SatpyExtractor(Extractor):
         # handle multiple tasks sequentially.
         scn: Scene | None = None
         try:
-            if reader:
-                scn = Scene(filenames=nc_paths, reader=reader)
+            if config.reader:
+                scn = Scene(filenames=nc_paths, reader=config.reader)
             else:
                 scn = Scene(filenames=nc_paths)
 
             available_datasets = scn.available_dataset_names()
 
-            for var in variables:
+            for var in config.variables:
                 if var not in available_datasets:
                     raise ValueError(
                         f"Requested dataset {var} not available in {nc_paths}. Available datasets: {available_datasets}"
                     )
 
-            scn.load(variables, calibration=meta_init.calibration)
+            scn.load(config.variables, calibration=meta_init.calibration)
 
-            _crop_swath_to_cells(scn, variables, extraction_task, meta_init)
+            _crop_swath_to_cells(scn, config.variables, extraction_task, meta_init)
 
-            conform_to_shape = extraction_task.profile.conform_to
             for gc_ in grid_cells:
                 # Metadata for this grid cell (shared across all variables)
                 meta = create_metadata_from_row(
                     first_row,
                     params,
                     extraction_task,
-                    dataset_name=variables[0],
-                    collection=joined_collection,
+                    dataset_name=config.variables[0],
+                    collection=config.joined_collection,
                 )
 
                 area_def_obj = gc_.area_def(
                     meta.resolution,
-                    padding=padding,
-                    margin=target_grid_margin,
-                    conform_to=conform_to_shape,
+                    padding=config.padding,
+                    margin=config.margin,
+                    conform_to=config.conform_to_shape,
                 )
                 utm_crs = gc_.utm_crs
 
@@ -365,11 +317,11 @@ class SatpyExtractor(Extractor):
                             target_area,
                             unload=True,
                             generate=False,
-                            resampler=resampling,
-                            **({"cache_dir": cache_dir} if cache_dir else {}),
+                            resampler=config.resampling,
+                            **({"cache_dir": config.cache_dir} if config.cache_dir else {}),
                         )
 
-                    for var in variables:
+                    for var in config.variables:
                         cell_da = rsampled_scn[var]
                         cell_da = cell_da.rio.write_crs(utm_crs)
                         cell_das.append(cell_da)
@@ -387,7 +339,7 @@ class SatpyExtractor(Extractor):
 
                     area_name = gc_.area_name(meta.resolution)
                     artifact_id = hashlib.md5(
-                        f"{meta.granule_id}_{area_name}_{'+'.join(variables)}".encode()
+                        f"{meta.granule_id}_{area_name}_{'+'.join(config.variables)}".encode()
                     ).hexdigest()
 
                     if output_path.exists():
@@ -426,7 +378,7 @@ class SatpyExtractor(Extractor):
             gc.collect()
 
         if not artifact_rows:
-            raise ValueError(f"All grid cells failed for granule: {meta_init.granule_id}")
+            raise ValueError(f"All grid cells failed for granule: {config.joined_collection}")
 
         for local_path in all_local_paths:
             cleanup_asset_safely(

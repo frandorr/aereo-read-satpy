@@ -1,0 +1,80 @@
+from datetime import datetime
+from pathlib import Path
+from typing import cast
+from unittest.mock import MagicMock
+
+import geopandas as gpd
+import pytest
+from shapely.geometry import Point
+
+from aer.interfaces.core import AerProfile, ExtractionTask, GridConfig
+from aer.extract_satpy.config import (
+    SatpyConfig,
+    create_metadata_from_row,
+    resolve_config,
+)
+from pandera.typing.geopandas import GeoDataFrame
+
+
+def _make_task(profile: AerProfile, grid_config: GridConfig | None = None) -> ExtractionTask:
+    df = gpd.GeoDataFrame(
+        {
+            "id": ["asset1"],
+            "collection": ["VJ202IMG"],
+            "start_time": ["2023-01-01T00:00:00"],
+            "end_time": ["2023-01-01T00:01:00"],
+            "href": ["https://example.com/file.nc"],
+        },
+        geometry=[Point(0, 0)],
+    )
+    return ExtractionTask(
+        assets=cast(GeoDataFrame, df),
+        profile=profile,
+        uri=str(Path("/tmp/test_output")),
+        grid_cells=[],
+        grid_config=grid_config or GridConfig(target_grid_dist=10_000),
+    )
+
+
+def test_resolve_config_defaults():
+    task = _make_task(AerProfile(name="test", resolution=1000.0, collections={"VJ202IMG": ["I01"]}))
+    config = resolve_config(task, {})
+    assert config.variables == ["I01"]
+    assert config.resampling == "nearest"
+    assert config.padding == 0
+    assert config.calibration == "counts"
+
+
+def test_resolve_config_profile_downloader_wins():
+    mock_downloader = MagicMock()
+    profile = AerProfile(
+        name="test",
+        resolution=1000.0,
+        collections={"VJ202IMG": ["I01"]},
+        downloader=mock_downloader,
+    )
+    task = _make_task(profile)
+    config = resolve_config(task, {"downloader": MagicMock()})
+    assert config.downloader is mock_downloader
+
+
+def test_resolve_config_extract_params_fallback():
+    profile = AerProfile(name="test", resolution=1000.0, collections={"VJ202IMG": ["I01"]})
+    task = _make_task(profile)
+    config = resolve_config(task, {"resampling": "bilinear", "calibration": "radiance"})
+    assert config.resampling == "bilinear"
+    assert config.calibration == "radiance"
+
+
+def test_create_metadata_from_row():
+    row = {
+        "granule_id": "g1",
+        "href": "https://example.com/f.nc",
+        "start_time": datetime(2023, 1, 1),
+        "end_time": datetime(2023, 1, 2),
+        "collection": "VJ202IMG",
+    }
+    task = _make_task(AerProfile(name="test", resolution=1000.0))
+    meta = create_metadata_from_row(row, {"calibration": "radiance"}, task, dataset_name="I01")
+    assert meta.dataset_name == "I01"
+    assert meta.calibration == "radiance"
