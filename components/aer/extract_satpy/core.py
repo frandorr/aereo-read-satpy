@@ -142,12 +142,17 @@ def _crop_swath_to_cells(
     cropped_lats = lats[row_slice, col_slice]
     cropped_swath = SwathDefinition(lons=cropped_lons, lats=cropped_lats)
 
-    for ds_name, ds in scn.items():
+    # Iterate over loaded datasets only.  ``available_dataset_names()``
+    # returns every dataset the reader knows about, including unloaded
+    # geolocation arrays; accessing them raises KeyError.
+    for ds_id, ds in zip(scn.keys(), scn.values()):
         if ds.shape[-2:] != lons.shape:
             continue
-        cropped_ds = ds[row_slice, col_slice]
+        # Use ellipsis so the slice targets the trailing (y, x) dimensions
+        # regardless of whether the array is 2-D or has leading dims.
+        cropped_ds = ds[..., row_slice, col_slice]
         cropped_ds.attrs["area"] = cropped_swath
-        scn[ds_name] = cropped_ds
+        scn[ds_id] = cropped_ds
 
 
 class SatpyExtractor(Extractor):

@@ -116,7 +116,9 @@ def test_extract_uses_passed_extract_params_directly():
         mock_download.return_value = None
         with patch("aer.extract_satpy.core.Scene") as mock_scene_cls:
             mock_scene = MagicMock()
+            mock_scene.keys.return_value = ["I01"]
             mock_scene.available_dataset_names.return_value = ["I01"]
+            mock_scene.values.return_value = [MagicMock() for _ in range(len(["I01"]))]
             mock_scene_cls.return_value = mock_scene
 
             extractor = SatpyExtractor()
@@ -179,7 +181,9 @@ def test_extract_passes_conform_to_from_profile():
         mock_download.return_value = None
         with patch("aer.extract_satpy.core.Scene") as mock_scene_cls:
             mock_scene = MagicMock()
+            mock_scene.keys.return_value = ["I01"]
             mock_scene.available_dataset_names.return_value = ["I01"]
+            mock_scene.values.return_value = [MagicMock() for _ in range(len(["I01"]))]
             mock_scene_cls.return_value = mock_scene
             with patch("aer.extract_satpy.core.load_area_from_string") as mock_load_area:
                 mock_load_area.return_value = MagicMock()
@@ -232,7 +236,9 @@ def test_extract_uses_natural_shape_when_no_conform_to():
         mock_download.return_value = None
         with patch("aer.extract_satpy.core.Scene") as mock_scene_cls:
             mock_scene = MagicMock()
+            mock_scene.keys.return_value = ["I01"]
             mock_scene.available_dataset_names.return_value = ["I01"]
+            mock_scene.values.return_value = [MagicMock() for _ in range(len(["I01"]))]
             mock_scene_cls.return_value = mock_scene
             with patch("aer.extract_satpy.core.load_area_from_string") as mock_load_area:
                 mock_load_area.return_value = MagicMock()
@@ -318,7 +324,9 @@ def test_extract_produces_single_multiband_file(tmp_path):
         mock_download.return_value = None
         with patch("aer.extract_satpy.core.Scene") as mock_scene_cls:
             mock_scene = MagicMock()
+            mock_scene.keys.return_value = ["I01", "I02", "I03"]
             mock_scene.available_dataset_names.return_value = ["I01", "I02", "I03"]
+            mock_scene.values.return_value = [MagicMock() for _ in range(len(["I01", "I02", "I03"]))]
             mock_scene_cls.return_value = mock_scene
 
             mock_resampled = MagicMock()
@@ -392,7 +400,9 @@ def test_extract_does_not_overwrite_bands(tmp_path):
         mock_download.return_value = None
         with patch("aer.extract_satpy.core.Scene") as mock_scene_cls:
             mock_scene = MagicMock()
+            mock_scene.keys.return_value = ["I01", "I02", "I03"]
             mock_scene.available_dataset_names.return_value = ["I01", "I02", "I03"]
+            mock_scene.values.return_value = [MagicMock() for _ in range(len(["I01", "I02", "I03"]))]
             mock_scene_cls.return_value = mock_scene
 
             mock_resampled = MagicMock()
@@ -468,7 +478,8 @@ def test_crop_swath_detects_swath_definition():
     ds = xr.DataArray(np.zeros((10, 10)), dims=("y", "x"), attrs={"area": swath})
     scn = MagicMock()
     scn.__getitem__ = lambda self, k: ds
-    scn.items.return_value = [("I01", ds)]
+    scn.keys.return_value = ["I01"]
+    scn.values.return_value = [ds]
 
     # Mock grid cell covering the center of the swath (lon ~0, lat ~40)
     mock_gc = MagicMock()
@@ -508,7 +519,8 @@ def test_crop_swath_skips_area_definition():
     ds = xr.DataArray(np.zeros((10, 10)), dims=("y", "x"), attrs={"area": area})
     scn = MagicMock()
     scn.__getitem__ = lambda self, k: ds
-    scn.items.return_value = [("C01", ds)]
+    scn.keys.return_value = ["C01"]
+    scn.values.return_value = [ds]
 
     mock_gc = MagicMock()
     from odc.geo.geobox import GeoBox
@@ -536,7 +548,8 @@ def test_crop_swath_falls_back_on_antimeridian():
     ds = xr.DataArray(np.zeros((10, 10)), dims=("y", "x"), attrs={"area": swath})
     scn = MagicMock()
     scn.__getitem__ = lambda self, k: ds
-    scn.items.return_value = [("I01", ds)]
+    scn.keys.return_value = ["I01"]
+    scn.values.return_value = [ds]
 
     mock_gc = MagicMock()
     from odc.geo.geobox import GeoBox
@@ -569,7 +582,8 @@ def test_crop_swath_falls_back_on_zero_overlap():
     ds = xr.DataArray(np.zeros((10, 10)), dims=("y", "x"), attrs={"area": swath})
     scn = MagicMock()
     scn.__getitem__ = lambda self, k: ds
-    scn.items.return_value = [("I01", ds)]
+    scn.keys.return_value = ["I01"]
+    scn.values.return_value = [ds]
 
     mock_gc = MagicMock()
     from odc.geo.geobox import GeoBox
@@ -603,7 +617,8 @@ def test_crop_swath_skips_shape_mismatch():
 
     scn = MagicMock()
     scn.__getitem__ = lambda self, k: ds_match
-    scn.items.return_value = [("I01", ds_match), ("I02", ds_mismatch)]
+    scn.keys.return_value = ["I01", "I02"]
+    scn.values.return_value = [ds_match, ds_mismatch]
 
     mock_gc = MagicMock()
     from odc.geo.geobox import GeoBox
@@ -648,6 +663,12 @@ def test_extract_crops_swath_before_resample(tmp_path):
 
         def available_dataset_names(self) -> list[str]:
             return list(self._data.keys())
+
+        def keys(self) -> list[str]:
+            return list(self._data.keys())
+
+        def values(self) -> list[xr.DataArray]:
+            return list(self._data.values())
 
         def load(self, *args: Any, **kwargs: Any) -> None:
             pass
