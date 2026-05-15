@@ -45,7 +45,7 @@ def test_extract_uses_profile_downloader():
     )
     task = _make_task(profile)
 
-    with patch("aer.extract_satpy.core.download_asset_safely") as mock_download:
+    with patch("aer.extract_satpy.io.download_asset_safely") as mock_download:
         mock_download.return_value = None
         extractor = SatpyExtractor()
         with pytest.raises(Exception):  # Scene will fail because file doesn't exist
@@ -66,7 +66,7 @@ def test_extract_falls_back_to_batch_downloader():
     )
     task = _make_task(profile)
 
-    with patch("aer.extract_satpy.core.download_asset_safely") as mock_download:
+    with patch("aer.extract_satpy.io.download_asset_safely") as mock_download:
         mock_download.return_value = None
         extractor = SatpyExtractor()
         with pytest.raises(Exception):  # Scene will fail because file doesn't exist
@@ -89,7 +89,7 @@ def test_extract_prefers_profile_downloader_over_batch():
     )
     task = _make_task(profile)
 
-    with patch("aer.extract_satpy.core.download_asset_safely") as mock_download:
+    with patch("aer.extract_satpy.io.download_asset_safely") as mock_download:
         mock_download.return_value = None
         extractor = SatpyExtractor()
         with pytest.raises(Exception):  # Scene will fail because file doesn't exist
@@ -112,7 +112,7 @@ def test_extract_uses_passed_extract_params_directly():
     )
     task = _make_task(profile)
 
-    with patch("aer.extract_satpy.core.download_asset_safely") as mock_download:
+    with patch("aer.extract_satpy.io.download_asset_safely") as mock_download:
         mock_download.return_value = None
         with patch("aer.extract_satpy.core.Scene") as mock_scene_cls:
             mock_scene = MagicMock()
@@ -177,7 +177,7 @@ def test_extract_passes_conform_to_from_profile():
 
     task = _make_task_with_grid_cells(profile, [mock_grid_cell])
 
-    with patch("aer.extract_satpy.core.download_asset_safely") as mock_download:
+    with patch("aer.extract_satpy.io.download_asset_safely") as mock_download:
         mock_download.return_value = None
         with patch("aer.extract_satpy.core.Scene") as mock_scene_cls:
             mock_scene = MagicMock()
@@ -232,7 +232,7 @@ def test_extract_uses_natural_shape_when_no_conform_to():
     task = _make_task_with_grid_cells(profile, [mock_grid_cell])
     # No conform_to_shape in task_context
 
-    with patch("aer.extract_satpy.core.download_asset_safely") as mock_download:
+    with patch("aer.extract_satpy.io.download_asset_safely") as mock_download:
         mock_download.return_value = None
         with patch("aer.extract_satpy.core.Scene") as mock_scene_cls:
             mock_scene = MagicMock()
@@ -320,7 +320,7 @@ def test_extract_produces_single_multiband_file(tmp_path):
         task_context={},
     )
 
-    with patch("aer.extract_satpy.core.download_asset_safely") as mock_download:
+    with patch("aer.extract_satpy.io.download_asset_safely") as mock_download:
         mock_download.return_value = None
         with patch("aer.extract_satpy.core.Scene") as mock_scene_cls:
             mock_scene = MagicMock()
@@ -339,7 +339,7 @@ def test_extract_produces_single_multiband_file(tmp_path):
 
             with patch("aer.extract_satpy.core.load_area_from_string") as mock_load_area:
                 mock_load_area.return_value = MagicMock()
-                with patch("aer.extract_satpy.core.cleanup_asset_safely"):
+                with patch("aer.extract_satpy.io.cleanup_asset_safely"):
                     with patch.object(ArtifactSchema, "validate", side_effect=lambda x: x):
                         extractor = SatpyExtractor()
                         artifact_df = extractor.extract(task)
@@ -396,7 +396,7 @@ def test_extract_does_not_overwrite_bands(tmp_path):
         task_context={},
     )
 
-    with patch("aer.extract_satpy.core.download_asset_safely") as mock_download:
+    with patch("aer.extract_satpy.io.download_asset_safely") as mock_download:
         mock_download.return_value = None
         with patch("aer.extract_satpy.core.Scene") as mock_scene_cls:
             mock_scene = MagicMock()
@@ -415,7 +415,7 @@ def test_extract_does_not_overwrite_bands(tmp_path):
 
             with patch("aer.extract_satpy.core.load_area_from_string") as mock_load_area:
                 mock_load_area.return_value = MagicMock()
-                with patch("aer.extract_satpy.core.cleanup_asset_safely"):
+                with patch("aer.extract_satpy.io.cleanup_asset_safely"):
                     with patch.object(ArtifactSchema, "validate", side_effect=lambda x: x):
                         extractor = SatpyExtractor()
                         artifact_df = extractor.extract(task)
@@ -727,13 +727,13 @@ def test_extract_crops_swath_before_resample(tmp_path):
 
     fake_scene = FakeScene({"I01": ds})
 
-    with patch("aer.extract_satpy.core.download_asset_safely") as mock_download:
+    with patch("aer.extract_satpy.io.download_asset_safely") as mock_download:
         mock_download.return_value = None
         with patch("aer.extract_satpy.core.Scene") as mock_scene_cls:
             mock_scene_cls.return_value = fake_scene
             with patch("aer.extract_satpy.core.load_area_from_string") as mock_load_area:
                 mock_load_area.return_value = MagicMock()
-                with patch("aer.extract_satpy.core.cleanup_asset_safely"):
+                with patch("aer.extract_satpy.io.cleanup_asset_safely"):
                     with patch.object(ArtifactSchema, "validate", side_effect=lambda x: x):
                         extractor = SatpyExtractor()
                         artifact_df = extractor.extract(task)
