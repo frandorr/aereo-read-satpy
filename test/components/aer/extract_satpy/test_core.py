@@ -9,7 +9,8 @@ import xarray as xr
 from shapely.geometry import Point, Polygon
 
 from aer.interfaces.core import AerProfile, ExtractionTask, GridConfig
-from aer.extract_satpy.core import SatpyExtractor, _crop_swath_to_cells
+from aer.extract_satpy.core import SatpyExtractor
+from aer.extract_satpy.scene import _crop_swath_to_cells
 from aer.schemas import ArtifactSchema
 from pandera.typing.geopandas import GeoDataFrame
 
@@ -114,7 +115,7 @@ def test_extract_uses_passed_extract_params_directly():
 
     with patch("aer.extract_satpy.io.download_asset_safely") as mock_download:
         mock_download.return_value = None
-        with patch("aer.extract_satpy.core.Scene") as mock_scene_cls:
+        with patch("aer.extract_satpy.scene.Scene") as mock_scene_cls:
             mock_scene = MagicMock()
             mock_scene.keys.return_value = ["I01"]
             mock_scene.available_dataset_names.return_value = ["I01"]
@@ -179,13 +180,13 @@ def test_extract_passes_conform_to_from_profile():
 
     with patch("aer.extract_satpy.io.download_asset_safely") as mock_download:
         mock_download.return_value = None
-        with patch("aer.extract_satpy.core.Scene") as mock_scene_cls:
+        with patch("aer.extract_satpy.scene.Scene") as mock_scene_cls:
             mock_scene = MagicMock()
             mock_scene.keys.return_value = ["I01"]
             mock_scene.available_dataset_names.return_value = ["I01"]
             mock_scene.values.return_value = [MagicMock() for _ in range(len(["I01"]))]
             mock_scene_cls.return_value = mock_scene
-            with patch("aer.extract_satpy.core.load_area_from_string") as mock_load_area:
+            with patch("aer.extract_satpy.scene.load_area_from_string") as mock_load_area:
                 mock_load_area.return_value = MagicMock()
                 mock_resampled = MagicMock()
                 mock_resampled.__getitem__.return_value = MagicMock(
@@ -196,12 +197,12 @@ def test_extract_passes_conform_to_from_profile():
                 mock_scene.resample.return_value = mock_resampled
 
                 extractor = SatpyExtractor()
-                with patch("aer.extract_satpy.core.build_eoids_path", return_value=Path("/tmp/test.tif")):
-                    with patch("aer.extract_satpy.core.create_extraction_artifact") as mock_artifact:
+                with patch("aer.extract_satpy.scene.build_eoids_path", return_value=Path("/tmp/test.tif")):
+                    with patch("aer.extract_satpy.scene.create_extraction_artifact") as mock_artifact:
                         mock_artifact.return_value = MagicMock()
                         with patch("aer.extract_satpy.core.attrs.asdict", return_value={"geometry": Point(0, 0)}):
                             with patch.object(ArtifactSchema, "validate", side_effect=lambda x: x):
-                                with patch("aer.extract_satpy.core.xr.concat") as mock_concat:
+                                with patch("aer.extract_satpy.scene.xr.concat") as mock_concat:
                                     mock_stacked = MagicMock()
                                     mock_concat.return_value = mock_stacked
                                     extractor.extract(task)
@@ -234,13 +235,13 @@ def test_extract_uses_natural_shape_when_no_conform_to():
 
     with patch("aer.extract_satpy.io.download_asset_safely") as mock_download:
         mock_download.return_value = None
-        with patch("aer.extract_satpy.core.Scene") as mock_scene_cls:
+        with patch("aer.extract_satpy.scene.Scene") as mock_scene_cls:
             mock_scene = MagicMock()
             mock_scene.keys.return_value = ["I01"]
             mock_scene.available_dataset_names.return_value = ["I01"]
             mock_scene.values.return_value = [MagicMock() for _ in range(len(["I01"]))]
             mock_scene_cls.return_value = mock_scene
-            with patch("aer.extract_satpy.core.load_area_from_string") as mock_load_area:
+            with patch("aer.extract_satpy.scene.load_area_from_string") as mock_load_area:
                 mock_load_area.return_value = MagicMock()
                 mock_resampled = MagicMock()
                 mock_resampled.__getitem__.return_value = MagicMock(
@@ -251,12 +252,12 @@ def test_extract_uses_natural_shape_when_no_conform_to():
                 mock_scene.resample.return_value = mock_resampled
 
                 extractor = SatpyExtractor()
-                with patch("aer.extract_satpy.core.build_eoids_path", return_value=Path("/tmp/test.tif")):
-                    with patch("aer.extract_satpy.core.create_extraction_artifact") as mock_artifact:
+                with patch("aer.extract_satpy.scene.build_eoids_path", return_value=Path("/tmp/test.tif")):
+                    with patch("aer.extract_satpy.scene.create_extraction_artifact") as mock_artifact:
                         mock_artifact.return_value = MagicMock()
                         with patch("aer.extract_satpy.core.attrs.asdict", return_value={"geometry": Point(0, 0)}):
                             with patch.object(ArtifactSchema, "validate", side_effect=lambda x: x):
-                                with patch("aer.extract_satpy.core.xr.concat") as mock_concat:
+                                with patch("aer.extract_satpy.scene.xr.concat") as mock_concat:
                                     mock_stacked = MagicMock()
                                     mock_concat.return_value = mock_stacked
                                     extractor.extract(task)
@@ -322,7 +323,7 @@ def test_extract_produces_single_multiband_file(tmp_path):
 
     with patch("aer.extract_satpy.io.download_asset_safely") as mock_download:
         mock_download.return_value = None
-        with patch("aer.extract_satpy.core.Scene") as mock_scene_cls:
+        with patch("aer.extract_satpy.scene.Scene") as mock_scene_cls:
             mock_scene = MagicMock()
             mock_scene.keys.return_value = ["I01", "I02", "I03"]
             mock_scene.available_dataset_names.return_value = ["I01", "I02", "I03"]
@@ -337,7 +338,7 @@ def test_extract_produces_single_multiband_file(tmp_path):
             }.__getitem__
             mock_scene.resample.return_value = mock_resampled
 
-            with patch("aer.extract_satpy.core.load_area_from_string") as mock_load_area:
+            with patch("aer.extract_satpy.scene.load_area_from_string") as mock_load_area:
                 mock_load_area.return_value = MagicMock()
                 with patch("aer.extract_satpy.io.cleanup_asset_safely"):
                     with patch.object(ArtifactSchema, "validate", side_effect=lambda x: x):
@@ -398,7 +399,7 @@ def test_extract_does_not_overwrite_bands(tmp_path):
 
     with patch("aer.extract_satpy.io.download_asset_safely") as mock_download:
         mock_download.return_value = None
-        with patch("aer.extract_satpy.core.Scene") as mock_scene_cls:
+        with patch("aer.extract_satpy.scene.Scene") as mock_scene_cls:
             mock_scene = MagicMock()
             mock_scene.keys.return_value = ["I01", "I02", "I03"]
             mock_scene.available_dataset_names.return_value = ["I01", "I02", "I03"]
@@ -413,7 +414,7 @@ def test_extract_does_not_overwrite_bands(tmp_path):
             }.__getitem__
             mock_scene.resample.return_value = mock_resampled
 
-            with patch("aer.extract_satpy.core.load_area_from_string") as mock_load_area:
+            with patch("aer.extract_satpy.scene.load_area_from_string") as mock_load_area:
                 mock_load_area.return_value = MagicMock()
                 with patch("aer.extract_satpy.io.cleanup_asset_safely"):
                     with patch.object(ArtifactSchema, "validate", side_effect=lambda x: x):
@@ -561,8 +562,8 @@ def test_crop_swath_falls_back_on_antimeridian():
     task = _make_mock_extraction_task([mock_gc])
     meta = _make_mock_meta()
 
-    with patch("aer.extract_satpy.core.logger") as mock_logger:
-        with patch("aer.extract_satpy.core.shapely.ops.unary_union") as mock_union:
+    with patch("aer.extract_satpy.scene.logger") as mock_logger:
+        with patch("aer.extract_satpy.scene.shapely.ops.unary_union") as mock_union:
             mock_union.return_value.bounds = (170, -10, -170, 10)
             _crop_swath_to_cells(scn, ["I01"], task, meta)
 
@@ -596,7 +597,7 @@ def test_crop_swath_falls_back_on_zero_overlap():
     task = _make_mock_extraction_task([mock_gc])
     meta = _make_mock_meta()
 
-    with patch("aer.extract_satpy.core.logger") as mock_logger:
+    with patch("aer.extract_satpy.scene.logger") as mock_logger:
         _crop_swath_to_cells(scn, ["I01"], task, meta)
 
     mock_logger.warning.assert_called_once()
@@ -729,9 +730,9 @@ def test_extract_crops_swath_before_resample(tmp_path):
 
     with patch("aer.extract_satpy.io.download_asset_safely") as mock_download:
         mock_download.return_value = None
-        with patch("aer.extract_satpy.core.Scene") as mock_scene_cls:
+        with patch("aer.extract_satpy.scene.Scene") as mock_scene_cls:
             mock_scene_cls.return_value = fake_scene
-            with patch("aer.extract_satpy.core.load_area_from_string") as mock_load_area:
+            with patch("aer.extract_satpy.scene.load_area_from_string") as mock_load_area:
                 mock_load_area.return_value = MagicMock()
                 with patch("aer.extract_satpy.io.cleanup_asset_safely"):
                     with patch.object(ArtifactSchema, "validate", side_effect=lambda x: x):
