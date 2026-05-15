@@ -76,6 +76,19 @@ print(artifacts[["product", "cell_id", "path"]].head())
 
 ## 🏗️ Architecture
 
+### Source files
+
+The plugin is split into four focused modules so each phase of the extraction pipeline is easy to find and test:
+
+| File | Responsibility |
+|------|----------------|
+| `core.py` | `SatpyExtractor` class and the thin `extract()` orchestrator that wires the other modules together. |
+| `config.py` | `SatpyConfig` frozen dataclass and `resolve_config()` — centralises all parameter resolution from `ExtractionTask` + `extract_params`. |
+| `io.py` | `download_assets()`, `extract_archives()`, and `cleanup_assets()` — handles downloads, ZIP → SEN3 expansion, and temp-file cleanup. |
+| `scene.py` | `build_scene()` ( Scene init + dataset validation), `process_cells()` (per-cell resample, stack, write, artifact creation), and `_crop_swath_to_cells()` — all satpy-specific work lives here. |
+
+### Workspace layout
+
 This repository follows the **Polylith** workspace structure:
 
 *   **Components**: Core logic is located in `components/aer/extract_satpy/`.
