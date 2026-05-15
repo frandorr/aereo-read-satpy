@@ -1,7 +1,6 @@
 import gc
 import hashlib
 import warnings
-import zipfile
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Sequence, cast, override
@@ -11,7 +10,6 @@ import numpy as np
 import rioxarray  # noqa: F401
 import shapely.ops
 import xarray as xr
-from aer.asset_downloader import cleanup_asset_safely, download_asset_safely
 from aer.eoids import build_eoids_path
 from aer.interfaces import ExtractionTask, Extractor
 from aer.schemas import ArtifactSchema
@@ -28,6 +26,7 @@ from .config import (
     create_metadata_from_row,
     resolve_config,
 )
+from .io import cleanup_assets, download_assets, extract_archives
 
 
 def _geobox_to_pyresample_yaml(geobox: GeoBox, area_id: str) -> str:
@@ -200,49 +199,8 @@ class SatpyExtractor(Extractor):
         # expect a plain dict (calibration, reader, etc.).
         params = dict(extract_params or {})
 
-        # Download every file in the task
-        all_local_paths = []
-        for _, row in extraction_task.assets.iterrows():
-            meta_row = create_metadata_from_row(row, params, extraction_task, collection=config.joined_collection)
-            # When a custom downloader is provided, prefer HTTPS URLs over S3
-            # so that the downloader receives a scheme it can handle.
-            href = meta_row.href
-            if config.downloader is not None:
-                https_url = row.get("https_url")
-                if https_url:
-                    href = https_url
-            download_asset_safely(
-                href=href,
-                local_path=meta_row.local_path,
-                s3_client=config.s3_client,
-                http_session=config.http_session,
-                downloader=config.downloader,
-            )
-            all_local_paths.append(meta_row.local_path)
-            logger.debug(
-                "file_downloaded",
-                local_path=str(meta_row.local_path),
-                engine="pyresample",
-            )
-
-        # Expand any zip archives (e.g. Sentinel-3 .SEN3 products) to their
-        # constituent netCDF files so Satpy can read them directly.
-        nc_paths: list[str] = []
-        for p in all_local_paths:
-            path = Path(p)
-            if path.suffix == ".zip":
-                extract_dir = path.parent / path.stem
-                if not extract_dir.exists():
-                    with zipfile.ZipFile(path, "r") as zf:
-                        zf.extractall(extract_dir)
-                sen3_dirs = [d for d in extract_dir.iterdir() if d.is_dir() and d.suffix == ".SEN3"]
-                if sen3_dirs:
-                    nc_files = list(sen3_dirs[0].glob("*.nc"))
-                    nc_paths.extend(str(f) for f in nc_files)
-                else:
-                    nc_paths.append(str(p))
-            else:
-                nc_paths.append(str(p))
+        local_paths = download_assets(extraction_task, config)
+        scene_paths = extract_archives(local_paths)
 
         # Initialize metadata using the first row for shared task-level values
         first_row = extraction_task.assets.iloc[0]
@@ -265,16 +223,16 @@ class SatpyExtractor(Extractor):
         scn: Scene | None = None
         try:
             if config.reader:
-                scn = Scene(filenames=nc_paths, reader=config.reader)
+                scn = Scene(filenames=scene_paths, reader=config.reader)
             else:
-                scn = Scene(filenames=nc_paths)
+                scn = Scene(filenames=scene_paths)
 
             available_datasets = scn.available_dataset_names()
 
             for var in config.variables:
                 if var not in available_datasets:
                     raise ValueError(
-                        f"Requested dataset {var} not available in {nc_paths}. Available datasets: {available_datasets}"
+                        f"Requested dataset {var} not available in {scene_paths}. Available datasets: {available_datasets}"
                     )
 
             scn.load(config.variables, calibration=meta_init.calibration)
@@ -380,12 +338,7 @@ class SatpyExtractor(Extractor):
         if not artifact_rows:
             raise ValueError(f"All grid cells failed for granule: {config.joined_collection}")
 
-        for local_path in all_local_paths:
-            cleanup_asset_safely(
-                local_path=local_path,
-                chunk_id=extraction_task.task_context.get("chunk_id"),
-                total_chunks=extraction_task.task_context.get("total_chunks", 1),
-            )
+        cleanup_assets(local_paths, extraction_task)
 
         gdf = gpd.GeoDataFrame(artifact_rows, geometry="geometry")
         return cast(GeoDataFrame[ArtifactSchema], ArtifactSchema.validate(gdf))
