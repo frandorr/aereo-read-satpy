@@ -32,8 +32,8 @@ def main() -> None:
     parser.add_argument(
         "--aoi",
         type=Path,
-        default=Path(__file__).parent / ".." / "aer" / "development" / "local" / "bari.geojson",
-        help="Path to AOI geojson file",
+        default=None,
+        help="Path to AOI geojson file (defaults to inline Bari, Italy polygon)",
     )
     args = parser.parse_args()
 
@@ -43,7 +43,7 @@ def main() -> None:
     DATE_END = datetime(2026, 4, 1, 15, 2, tzinfo=timezone.utc)
 
     # Load AOI
-    aoi = _load_aoi(args.aoi.resolve())
+    aoi = _load_aoi(args.aoi.resolve() if args.aoi is not None else None)
 
     # --- Client Setup ---
     client = AerClient()
