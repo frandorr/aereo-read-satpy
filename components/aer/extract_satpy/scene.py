@@ -6,6 +6,7 @@ import warnings
 from typing import Any, Sequence
 
 import attrs
+import dask
 import numpy as np
 import rioxarray  # noqa: F401
 import shapely.ops
@@ -42,6 +43,31 @@ warnings.filterwarnings(
     category=UserWarning,
     message="The specified chunks separate the stored chunks along dimension.*",
 )
+# Suppress xarray "Duplicate dimension names" warnings triggered by
+# Sentinel-3 OLCI instrument_data.nc files that contain variables with
+# dims=('bands', 'bands').  The data loads correctly despite the warning.
+warnings.filterwarnings(
+    "ignore",
+    category=UserWarning,
+    message="Duplicate dimension names present.*",
+)
+
+# Suppress satpy's "Can't load ancillary dataset" log messages.
+# These fire when OLCI radiance files reference *_unc.nc uncertainty
+# datasets via the CF ``ancillary_variables`` attribute, but the unc
+# files are intentionally excluded.  The warning is emitted through
+# Python ``logging``, not ``warnings``, so a log filter is required.
+import logging as _logging
+
+
+class _AncillaryFilter(_logging.Filter):
+    """Drop 'Can't load ancillary dataset' records from satpy reader."""
+
+    def filter(self, record: _logging.LogRecord) -> bool:  # noqa: A003
+        return "Can't load ancillary dataset" not in record.getMessage()
+
+
+_logging.getLogger("satpy.readers.core.yaml_reader").addFilter(_AncillaryFilter())
 
 
 def _geobox_to_pyresample_yaml(geobox: GeoBox, area_id: str) -> str:
@@ -173,6 +199,14 @@ def process_cells(
 ) -> list[Any]:
     """Resample *scn* to each grid cell and write multiband rasters.
 
+    When ``config.delay_writes`` is ``True``, raster writes are deferred
+    via ``rioxarray``'s ``compute=False`` + ``lock=True`` and all writes
+    are executed in a single ``dask.compute()`` call at the end.  This
+    mirrors the pattern used in ``aer-extract-odc-stac`` and can reduce
+    peak memory when the resampled arrays are dask-backed because dask
+    can stream chunks to disk rather than materialising every cell in
+    memory before any I/O begins.
+
     Returns a list of :class:`ExtractionArtifact` objects.
     """
     first_row = extraction_task.assets.iloc[0]
@@ -195,6 +229,7 @@ def process_cells(
         grid_cells = extraction_task.task_context.get("grid_cells", [])
 
     artifacts: list[Any] = []
+    delayed_writes: list[Any] = []
 
     for gc_ in grid_cells:
         # Metadata for this grid cell (shared across all variables)
@@ -264,13 +299,27 @@ def process_cells(
 
             output_path.parent.mkdir(parents=True, exist_ok=True)
             stacked = xr.concat(cell_das, dim="band")
-            stacked.rio.to_raster(
-                str(output_path),
-                driver="GTiff",
-                compress="deflate",
-                predictor=3,
-                zlevel=1,
-            )
+
+            if config.delay_writes:
+                delayed = stacked.rio.to_raster(
+                    str(output_path),
+                    driver="GTiff",
+                    compress="deflate",
+                    predictor=3,
+                    zlevel=1,
+                    compute=False,
+                    lock=True,
+                )
+                if delayed is not None:
+                    delayed_writes.append(delayed)
+            else:
+                stacked.rio.to_raster(
+                    str(output_path),
+                    driver="GTiff",
+                    compress="deflate",
+                    predictor=3,
+                    zlevel=1,
+                )
 
             artifact = create_extraction_artifact(artifact_id, meta, output_path, gc_)
             artifacts.append(artifact)
@@ -284,5 +333,12 @@ def process_cells(
     # to reclaim dask graphs and xarray internals that may hold
     # circular references.
     gc.collect()
+
+    if delayed_writes:
+        logger.info(
+            "computing_delayed_writes",
+            n_writes=len(delayed_writes),
+        )
+        dask.compute(*delayed_writes)
 
     return artifacts

@@ -28,6 +28,7 @@ class SatpyConfig:
     s3_client: Any | None
     http_session: Any | None
     conform_to_shape: tuple[int, int] | None
+    delay_writes: bool = False
 
 
 def resolve_config(
@@ -78,6 +79,7 @@ def resolve_config(
         s3_client=params.get("s3_client"),
         http_session=params.get("http_session"),
         conform_to_shape=extraction_task.profile.conform_to,
+        delay_writes=params.get("delay_writes", False),
     )
 
 
