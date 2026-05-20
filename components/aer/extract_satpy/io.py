@@ -71,7 +71,10 @@ def extract_archives(local_paths: list[str]) -> list[str]:
                 d for d in extract_dir.iterdir() if d.is_dir() and d.suffix == ".SEN3"
             ]
             if sen3_dirs:
-                nc_files = list(sen3_dirs[0].glob("*.nc"))
+                # Exclude uncertainty files (e.g. Oa*_radiance_unc.nc) that
+                # satpy's OLCI reader tries to load as ancillary datasets but
+                # cannot handle, causing Scene.load() to fail.
+                nc_files = sen3_dirs[0].glob("*.nc")
                 scene_paths.extend(str(f) for f in nc_files)
             else:
                 scene_paths.append(str(p))

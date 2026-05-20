@@ -124,7 +124,8 @@ def test_extract_archives_expands_zip_with_sen3(mock_zip_cls: MagicMock, tmp_pat
     extract_dir.mkdir()
     sen3_dir = extract_dir / "foo.SEN3"
     sen3_dir.mkdir()
-    nc_file = sen3_dir / "data.nc"
+    # Use a real radiance filename that the allowlist recognises
+    nc_file = sen3_dir / "Oa08_radiance.nc"
     nc_file.write_text("fake nc")
 
     # Make ZipFile context manager a no-op; we simulate extraction above
@@ -134,13 +135,43 @@ def test_extract_archives_expands_zip_with_sen3(mock_zip_cls: MagicMock, tmp_pat
     result = extract_archives([str(zip_path)])
 
     assert len(result) == 1
-    assert result[0].endswith(".nc")
+    assert result[0].endswith("_radiance.nc")
 
 
 def test_extract_archives_passes_through_non_zip() -> None:
     paths = ["/tmp/file.nc", "/tmp/file2.tif"]
     result = extract_archives(paths)
     assert result == paths
+
+
+def test_extract_archives_skips_unrecognised_files(tmp_path: Path) -> None:
+    """Only files matching the satpy reader allowlist should be included.
+
+    Sentinel-3 .SEN3 dirs contain *_unc.nc, removed_pixels.nc,
+    time_coordinates.nc, etc. that satpy cannot load.
+    """
+    zip_path = tmp_path / "test.zip"
+    zip_path.write_text("dummy")
+
+    extract_dir = tmp_path / "test"
+    extract_dir.mkdir()
+    sen3_dir = extract_dir / "foo.SEN3"
+    sen3_dir.mkdir()
+    # Recognised by allowlist
+    (sen3_dir / "Oa08_radiance.nc").write_text("fake nc")
+    (sen3_dir / "geo_coordinates.nc").write_text("fake geo")
+    # NOT recognised — should be filtered out
+    (sen3_dir / "Oa08_radiance_unc.nc").write_text("fake unc")
+    (sen3_dir / "removed_pixels.nc").write_text("fake")
+    (sen3_dir / "time_coordinates.nc").write_text("fake")
+    (sen3_dir / "tie_geo_coordinates.nc").write_text("fake")
+
+    with patch("aer.extract_satpy.io.zipfile.ZipFile"):
+        result = extract_archives([str(zip_path)])
+
+    basenames = {Path(r).name for r in result}
+    assert basenames == {"Oa08_radiance.nc", "geo_coordinates.nc"}
+    assert len(result) == 2
 
 
 def test_extract_archives_mixed_zip_and_non_zip(tmp_path: Path) -> None:
