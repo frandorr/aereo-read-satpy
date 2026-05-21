@@ -11,7 +11,6 @@ from shapely.geometry import Point, Polygon
 
 from aer.extract_satpy.config import (
     SatpyConfig,
-    create_extraction_artifact,
     resolve_config,
 )
 from aer.extract_satpy.scene import (
