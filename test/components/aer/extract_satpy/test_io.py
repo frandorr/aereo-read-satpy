@@ -115,8 +115,8 @@ def test_download_assets_passes_clients_and_downloader(mock_download: MagicMock)
     assert call_kwargs["http_session"] is mock_http
 
 
-@patch("aer.extract_satpy.io.zipfile.ZipFile")
-def test_extract_archives_expands_zip_with_sen3(mock_zip_cls: MagicMock, tmp_path: Path) -> None:
+@patch("aer.extract_satpy.io.extract_asset_safely")
+def test_extract_archives_expands_zip_with_sen3(mock_extract: MagicMock, tmp_path: Path) -> None:
     zip_path = tmp_path / "test.zip"
     zip_path.write_text("dummy")
 
@@ -128,12 +128,9 @@ def test_extract_archives_expands_zip_with_sen3(mock_zip_cls: MagicMock, tmp_pat
     nc_file = sen3_dir / "Oa08_radiance.nc"
     nc_file.write_text("fake nc")
 
-    # Make ZipFile context manager a no-op; we simulate extraction above
-    mock_zip_cls.return_value.__enter__ = MagicMock(return_value=MagicMock())
-    mock_zip_cls.return_value.__exit__ = MagicMock(return_value=False)
-
     result = extract_archives([str(zip_path)])
 
+    mock_extract.assert_called_once_with(zip_path, extract_dir)
     assert len(result) == 1
     assert result[0].endswith("_radiance.nc")
 
@@ -144,7 +141,8 @@ def test_extract_archives_passes_through_non_zip() -> None:
     assert result == paths
 
 
-def test_extract_archives_skips_unrecognised_files(tmp_path: Path) -> None:
+@patch("aer.extract_satpy.io.extract_asset_safely")
+def test_extract_archives_skips_unrecognised_files(mock_extract: MagicMock, tmp_path: Path) -> None:
     """Only files matching the satpy reader allowlist should be included.
 
     Sentinel-3 .SEN3 dirs contain *_unc.nc, removed_pixels.nc,
@@ -166,15 +164,15 @@ def test_extract_archives_skips_unrecognised_files(tmp_path: Path) -> None:
     (sen3_dir / "time_coordinates.nc").write_text("fake")
     (sen3_dir / "tie_geo_coordinates.nc").write_text("fake")
 
-    with patch("aer.extract_satpy.io.zipfile.ZipFile"):
-        result = extract_archives([str(zip_path)])
+    result = extract_archives([str(zip_path)])
 
     basenames = {Path(r).name for r in result}
     assert basenames == {"Oa08_radiance.nc", "geo_coordinates.nc"}
     assert len(result) == 2
 
 
-def test_extract_archives_mixed_zip_and_non_zip(tmp_path: Path) -> None:
+@patch("aer.extract_satpy.io.extract_asset_safely")
+def test_extract_archives_mixed_zip_and_non_zip(mock_extract: MagicMock, tmp_path: Path) -> None:
     zip_path = tmp_path / "test.zip"
     zip_path.write_text("dummy")
     nc_path = tmp_path / "file.nc"
@@ -185,8 +183,7 @@ def test_extract_archives_mixed_zip_and_non_zip(tmp_path: Path) -> None:
     extract_dir.mkdir()
 
     # No .SEN3 dir inside, so zip falls back to original path
-    with patch("aer.extract_satpy.io.zipfile.ZipFile"):
-        result = extract_archives([str(zip_path), str(nc_path)])
+    result = extract_archives([str(zip_path), str(nc_path)])
 
     assert len(result) == 2
     assert result[0] == str(zip_path)

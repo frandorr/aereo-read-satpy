@@ -1,10 +1,13 @@
 from __future__ import annotations
 
-import zipfile
 from pathlib import Path
 from typing import Any
 
-from aer.asset_downloader import cleanup_asset_safely, download_asset_safely
+from aer.asset_downloader import (
+    cleanup_asset_safely,
+    download_asset_safely,
+    extract_asset_safely,
+)
 from aer.interfaces import ExtractionTask
 from structlog import get_logger
 
@@ -54,8 +57,25 @@ def download_assets(task: ExtractionTask, config: SatpyConfig) -> list[str]:
     return local_paths
 
 
+def _allowed_sen3_file(path: Path) -> bool:
+    """Return True for NetCDF files that satpy's OLCI reader can load."""
+    name = path.name
+    if name.endswith("_unc.nc"):
+        return False
+    if name in {
+        "removed_pixels.nc",
+        "time_coordinates.nc",
+        "tie_geo_coordinates.nc",
+    }:
+        return False
+    return True
+
+
 def extract_archives(local_paths: list[str]) -> list[str]:
     """Expand ZIP archives (e.g. Sentinel-3 ``.SEN3`` products) and return scene-ready paths.
+
+    Uses :func:`extract_asset_safely` so that concurrent workers never
+    partially overwrite the same extraction directory.
 
     Non-ZIP paths are returned unchanged.
     """
@@ -64,17 +84,19 @@ def extract_archives(local_paths: list[str]) -> list[str]:
         path = Path(p)
         if path.suffix == ".zip":
             extract_dir = path.parent / path.stem
-            if not extract_dir.exists():
-                with zipfile.ZipFile(path, "r") as zf:
-                    zf.extractall(extract_dir)
+            extract_asset_safely(path, extract_dir)
+
             sen3_dirs = [
-                d for d in extract_dir.iterdir() if d.is_dir() and d.suffix == ".SEN3"
+                d
+                for d in extract_dir.iterdir()
+                if d.is_dir() and d.suffix == ".SEN3"
             ]
             if sen3_dirs:
-                # Exclude uncertainty files (e.g. Oa*_radiance_unc.nc) that
-                # satpy's OLCI reader tries to load as ancillary datasets but
-                # cannot handle, causing Scene.load() to fail.
-                nc_files = sen3_dirs[0].glob("*.nc")
+                # Exclude uncertainty and ancillary files that satpy's OLCI
+                # reader tries to load as datasets but cannot handle.
+                nc_files = [
+                    f for f in sen3_dirs[0].glob("*.nc") if _allowed_sen3_file(f)
+                ]
                 scene_paths.extend(str(f) for f in nc_files)
             else:
                 scene_paths.append(str(p))
