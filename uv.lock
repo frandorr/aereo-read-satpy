@@ -18,7 +18,7 @@ members = [
 
 [[package]]
 name = "aer-eo"
-version = "1.0.1"
+version = "1.0.2"
 source = { editable = "../aer/projects/aer-core" }
 dependencies = [
     { name = "attrs" },
@@ -55,6 +55,10 @@ dependencies = [
     { name = "aer-eo" },
     { name = "filelock" },
     { name = "odc-geo" },
+    { name = "pyresample" },
+    { name = "rioxarray" },
+    { name = "satpy" },
+    { name = "structlog" },
 ]
 
 [package.metadata]
@@ -62,6 +66,10 @@ requires-dist = [
     { name = "aer-eo", editable = "../aer/projects/aer-core" },
     { name = "filelock", specifier = ">=3.29.0" },
     { name = "odc-geo", specifier = ">=0.5.1" },
+    { name = "pyresample", specifier = ">=1.35.0" },
+    { name = "rioxarray", specifier = ">=0.22.0" },
+    { name = "satpy", specifier = ">=0.60.0" },
+    { name = "structlog", specifier = ">=25.5.0" },
 ]
 
 [[package]]
