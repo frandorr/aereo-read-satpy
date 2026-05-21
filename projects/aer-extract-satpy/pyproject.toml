@@ -26,6 +26,10 @@ dependencies = [
     "aer-eo",
     "filelock>=3.29.0",
     "odc-geo>=0.5.1",
+    "pyresample>=1.35.0",
+    "rioxarray>=0.22.0",
+    "satpy>=0.60.0",
+    "structlog>=25.5.0",
 ]
 
 [project.urls]
