@@ -1,6 +1,6 @@
 import gc
 from collections.abc import Mapping
-from typing import Any, Sequence, cast, override
+from typing import Any, Sequence, cast
 
 import attrs
 import geopandas as gpd

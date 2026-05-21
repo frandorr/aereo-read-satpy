@@ -3,7 +3,6 @@ from typing import cast
 from unittest.mock import MagicMock, patch
 
 import geopandas as gpd
-import pytest
 from shapely.geometry import Point
 
 from aer.interfaces.core import AerProfile, ExtractionTask, GridConfig

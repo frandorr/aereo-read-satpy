@@ -5,7 +5,6 @@ import hashlib
 import warnings
 from typing import Any, Sequence
 
-import attrs
 import dask
 import numpy as np
 import rioxarray  # noqa: F401
@@ -57,7 +56,7 @@ warnings.filterwarnings(
 # datasets via the CF ``ancillary_variables`` attribute, but the unc
 # files are intentionally excluded.  The warning is emitted through
 # Python ``logging``, not ``warnings``, so a log filter is required.
-import logging as _logging
+import logging as _logging  # noqa: E402
 
 
 class _AncillaryFilter(_logging.Filter):
@@ -74,7 +73,7 @@ def _geobox_to_pyresample_yaml(geobox: GeoBox, area_id: str) -> str:
     """Construct a pyresample-compatible YAML string from an odc-geo GeoBox."""
     crs = geobox.crs
     if crs is None:
-        raise ValueError(f"Cannot convert GeoBox to pyresample YAML: GeoBox has no CRS")
+        raise ValueError("Cannot convert GeoBox to pyresample YAML: GeoBox has no CRS")
     epsg_code = crs.to_epsg()
     if epsg_code is None:
         raise ValueError(f"Cannot convert GeoBox to pyresample YAML: CRS {geobox.crs} has no EPSG code")
