@@ -63,10 +63,9 @@ tasks = client.prepare_for_extraction(
 )
 
 # 4. Extract artifacts using the Satpy engine
-artifacts = client.extract_batches(
-    tasks,
-    extract_params={"max_workers": 2},
-)
+from aer.execution import LocalProcessBackend
+backend = LocalProcessBackend(max_workers=2)
+artifacts = client.execute_tasks(tasks, backend=backend)
 
 print(f"Extracted {len(artifacts)} artifacts")
 print(artifacts[["product", "cell_id", "path"]].head())

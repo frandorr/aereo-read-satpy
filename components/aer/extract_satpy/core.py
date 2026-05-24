@@ -31,8 +31,8 @@ class SatpyExtractor(Extractor):
         Memory management: the Scene, resampled scenes, and DataArrays are
         explicitly deleted after use.  ``gc.collect()`` is called at key
         points to ensure dask graphs and xarray circular references are
-        reclaimed promptly — this is critical when ``max_batch_workers > 1``
-        because each worker process runs many tasks sequentially.
+        reclaimed promptly — this is critical when running under process-based
+        backends because each worker process runs many tasks sequentially.
 
         Swath-based scenes (e.g. VIIRS, MODIS, Sentinel-3 OLCI/SLSTR) are
         automatically pre-cropped to the bounding box of the task's grid-cell

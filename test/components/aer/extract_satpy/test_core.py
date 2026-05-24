@@ -104,7 +104,7 @@ def test_extract_prefers_profile_downloader_over_batch():
 
 def test_extract_uses_passed_extract_params_directly():
     """extract() uses the extract_params argument directly; profile.extract_params
-    merging happens upstream in Extractor.extract_batches()."""
+    merging happens upstream in TaskRunner.run()."""
     profile = AerProfile(
         name="test",
         resolution=1000.0,
