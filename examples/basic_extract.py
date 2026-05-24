@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from shapely.geometry import box
 from aer.client import AerClient
+from aer.execution import LocalProcessBackend
 from aer.interfaces import AerProfile
 
 
@@ -74,10 +75,8 @@ def main():
         return
 
     # 3. Extract artifacts using the Satpy engine
-    artifacts = client.extract_batches(
-        tasks,
-        extract_params={"max_workers": 2},
-    )
+    backend = LocalProcessBackend(max_workers=2)
+    artifacts = client.execute_tasks(tasks, backend=backend)
     print(f"Extracted {len(artifacts)} artifacts")
     if len(artifacts) > 0:
         print(artifacts[["product", "cell_id", "path"]].head())

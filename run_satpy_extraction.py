@@ -11,6 +11,7 @@ import geopandas as gpd
 from shapely import wkt
 
 from aer.client import AerClient
+from aer.execution import LocalProcessBackend
 from aer.interfaces import ExtractionProfile
 
 
@@ -110,16 +111,8 @@ def main() -> None:
     print("Extracting...", flush=True)
     start_time = time.time()
 
-    # extract_params is reserved for meta-level / tool-level parameters.
-    # Domain-specific config (padding, calibration, reader, etc.) lives on the profile.
-    extract_params = {}
-
-    results_df = client.extract_batches(
-        tasks,
-        extract_params=extract_params,
-        plugin_hints={"ABI-L1b-RadF": "extract_satpy"},
-        max_batch_workers=2,  # parallel extraction
-    )
+    backend = LocalProcessBackend(max_workers=2)
+    results_df = client.execute_tasks(tasks, backend=backend)
 
     end_time = time.time()
     print(f"Extraction took {end_time - start_time:.2f}s")
