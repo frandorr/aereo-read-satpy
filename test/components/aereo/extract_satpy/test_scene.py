@@ -9,16 +9,16 @@ import xarray as xr
 from odc.geo.geobox import GeoBox
 from shapely.geometry import Point, Polygon
 
-from aer.extract_satpy.config import (
+from aereo.extract_satpy.config import (
     SatpyConfig,
     resolve_config,
 )
-from aer.extract_satpy.scene import (
+from aereo.extract_satpy.scene import (
     _crop_swath_to_cells,
     build_scene,
     process_cells,
 )
-from aer.interfaces.core import AerProfile, ExtractionTask, GridConfig
+from aereo.interfaces.core import AerProfile, ExtractionTask, GridConfig
 from pandera.typing.geopandas import GeoDataFrame
 
 
@@ -82,7 +82,7 @@ def _make_real_da(value: int, name: str) -> xr.DataArray:
 # build_scene
 # ---------------------------------------------------------------------------
 
-@patch("aer.extract_satpy.scene.Scene")
+@patch("aereo.extract_satpy.scene.Scene")
 def test_build_scene_loads_and_validates(mock_scene_cls: MagicMock) -> None:
     mock_scene = MagicMock()
     mock_scene.available_dataset_names.return_value = ["I01"]
@@ -110,7 +110,7 @@ def test_build_scene_loads_and_validates(mock_scene_cls: MagicMock) -> None:
     assert scene is mock_scene
 
 
-@patch("aer.extract_satpy.scene.Scene")
+@patch("aereo.extract_satpy.scene.Scene")
 def test_build_scene_auto_detects_reader(mock_scene_cls: MagicMock) -> None:
     mock_scene = MagicMock()
     mock_scene.available_dataset_names.return_value = ["I01"]
@@ -136,7 +136,7 @@ def test_build_scene_auto_detects_reader(mock_scene_cls: MagicMock) -> None:
     mock_scene_cls.assert_called_once_with(filenames=["/tmp/f.nc"])
 
 
-@patch("aer.extract_satpy.scene.Scene")
+@patch("aereo.extract_satpy.scene.Scene")
 def test_build_scene_raises_on_missing_variable(mock_scene_cls: MagicMock) -> None:
     mock_scene = MagicMock()
     mock_scene.available_dataset_names.return_value = ["I02"]
@@ -165,8 +165,8 @@ def test_build_scene_raises_on_missing_variable(mock_scene_cls: MagicMock) -> No
 # process_cells
 # ---------------------------------------------------------------------------
 
-@patch("aer.extract_satpy.scene.Scene")
-@patch("aer.extract_satpy.scene.load_area_from_string")
+@patch("aereo.extract_satpy.scene.Scene")
+@patch("aereo.extract_satpy.scene.load_area_from_string")
 def test_process_cells_returns_artifacts(
     mock_load_area: MagicMock, mock_scene_cls: MagicMock, tmp_path: Path
 ) -> None:
@@ -198,16 +198,16 @@ def test_process_cells_returns_artifacts(
     task = _make_task_with_grid_cells(profile, [mock_gc])
     config = resolve_config(task, {})
 
-    with patch("aer.extract_satpy.scene.build_eoids_path", return_value=tmp_path / "out.tif"):
+    with patch("aereo.extract_satpy.scene.build_eoids_path", return_value=tmp_path / "out.tif"):
         artifacts = process_cells(mock_scene, task, config)
 
     assert len(artifacts) == 1
-    from aer.extract_satpy.config import ExtractionArtifact
+    from aereo.extract_satpy.config import ExtractionArtifact
     assert isinstance(artifacts[0], ExtractionArtifact)
 
 
-@patch("aer.extract_satpy.scene.Scene")
-@patch("aer.extract_satpy.scene.load_area_from_string")
+@patch("aereo.extract_satpy.scene.Scene")
+@patch("aereo.extract_satpy.scene.load_area_from_string")
 def test_process_cells_skips_existing_file(
     mock_load_area: MagicMock, mock_scene_cls: MagicMock, tmp_path: Path
 ) -> None:
@@ -244,15 +244,15 @@ def test_process_cells_skips_existing_file(
     existing_path = tmp_path / "out.tif"
     existing_path.write_text("already exists")
 
-    with patch("aer.extract_satpy.scene.build_eoids_path", return_value=existing_path):
-        with patch("aer.extract_satpy.scene.xr.concat") as mock_concat:
+    with patch("aereo.extract_satpy.scene.build_eoids_path", return_value=existing_path):
+        with patch("aereo.extract_satpy.scene.xr.concat") as mock_concat:
             artifacts = process_cells(mock_scene, task, config)
             mock_concat.assert_not_called()
 
     assert len(artifacts) == 1
 
 
-@patch("aer.extract_satpy.scene.Scene")
+@patch("aereo.extract_satpy.scene.Scene")
 def test_process_cells_empty_grid_cells(mock_scene_cls: MagicMock) -> None:
     """When no grid cells are present, process_cells returns an empty list."""
     mock_scene = MagicMock()
@@ -377,8 +377,8 @@ def test_crop_swath_falls_back_on_antimeridian() -> None:
     task = _make_mock_extraction_task([mock_gc])
     meta = _make_mock_meta()
 
-    with patch("aer.extract_satpy.scene.logger") as mock_logger:
-        with patch("aer.extract_satpy.scene.shapely.ops.unary_union") as mock_union:
+    with patch("aereo.extract_satpy.scene.logger") as mock_logger:
+        with patch("aereo.extract_satpy.scene.shapely.ops.unary_union") as mock_union:
             mock_union.return_value.bounds = (170, -10, -170, 10)
             _crop_swath_to_cells(scn, ["I01"], task, meta)
 
@@ -410,7 +410,7 @@ def test_crop_swath_falls_back_on_zero_overlap() -> None:
     task = _make_mock_extraction_task([mock_gc])
     meta = _make_mock_meta()
 
-    with patch("aer.extract_satpy.scene.logger") as mock_logger:
+    with patch("aereo.extract_satpy.scene.logger") as mock_logger:
         _crop_swath_to_cells(scn, ["I01"], task, meta)
 
     mock_logger.warning.assert_called_once()

@@ -9,7 +9,7 @@ import cattrs
 from attrs import field, frozen, validators
 from shapely.geometry.base import BaseGeometry
 
-from aer.interfaces import ExtractionTask
+from aereo.interfaces import ExtractionTask
 
 
 @attrs.frozen

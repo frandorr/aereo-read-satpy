@@ -4,8 +4,8 @@ from typing import Any, Sequence, cast
 
 import attrs
 import geopandas as gpd
-from aer.interfaces import ExtractionTask, Extractor
-from aer.schemas import ArtifactSchema
+from aereo.interfaces import ExtractionTask, Extractor
+from aereo.schemas import ArtifactSchema
 from pandera.typing.geopandas import GeoDataFrame
 from structlog import get_logger
 

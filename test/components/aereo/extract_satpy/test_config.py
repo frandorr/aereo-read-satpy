@@ -6,8 +6,8 @@ from unittest.mock import MagicMock
 import geopandas as gpd
 from shapely.geometry import Point
 
-from aer.interfaces.core import AerProfile, ExtractionTask, GridConfig
-from aer.extract_satpy.config import (
+from aereo.interfaces.core import AerProfile, ExtractionTask, GridConfig
+from aereo.extract_satpy.config import (
     create_metadata_from_row,
     resolve_config,
 )

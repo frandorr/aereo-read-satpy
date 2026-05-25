@@ -10,9 +10,9 @@ import time
 import geopandas as gpd
 from shapely import wkt
 
-from aer.client import AerClient
-from aer.execution import LocalProcessBackend
-from aer.interfaces import ExtractionProfile
+from aereo.client import AerClient
+from aereo.execution import LocalProcessBackend
+from aereo.interfaces import ExtractionProfile
 
 
 def _load_aoi(aoi_path: Path | None) -> object:

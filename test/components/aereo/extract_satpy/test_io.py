@@ -5,9 +5,9 @@ from unittest.mock import MagicMock, patch
 import geopandas as gpd
 from shapely.geometry import Point
 
-from aer.interfaces.core import AerProfile, ExtractionTask, GridConfig
-from aer.extract_satpy.config import resolve_config
-from aer.extract_satpy.io import cleanup_assets, download_assets, extract_archives
+from aereo.interfaces.core import AerProfile, ExtractionTask, GridConfig
+from aereo.extract_satpy.config import resolve_config
+from aereo.extract_satpy.io import cleanup_assets, download_assets, extract_archives
 from pandera.typing.geopandas import GeoDataFrame
 
 
@@ -52,7 +52,7 @@ def _make_task_with_https(profile: AerProfile) -> ExtractionTask:
     )
 
 
-@patch("aer.extract_satpy.io.download_asset_safely")
+@patch("aereo.extract_satpy.io.download_asset_safely")
 def test_download_assets_uses_https_for_custom_downloader(mock_download: MagicMock) -> None:
     mock_downloader = MagicMock()
     profile = AerProfile(
@@ -72,7 +72,7 @@ def test_download_assets_uses_https_for_custom_downloader(mock_download: MagicMo
     assert paths == [str(call_kwargs["local_path"])]
 
 
-@patch("aer.extract_satpy.io.download_asset_safely")
+@patch("aereo.extract_satpy.io.download_asset_safely")
 def test_download_assets_uses_s3_when_no_custom_downloader(mock_download: MagicMock) -> None:
     profile = AerProfile(
         name="test",
@@ -90,7 +90,7 @@ def test_download_assets_uses_s3_when_no_custom_downloader(mock_download: MagicM
     assert paths == [str(call_kwargs["local_path"])]
 
 
-@patch("aer.extract_satpy.io.download_asset_safely")
+@patch("aereo.extract_satpy.io.download_asset_safely")
 def test_download_assets_passes_clients_and_downloader(mock_download: MagicMock) -> None:
     mock_downloader = MagicMock()
     mock_s3 = MagicMock()
@@ -114,7 +114,7 @@ def test_download_assets_passes_clients_and_downloader(mock_download: MagicMock)
     assert call_kwargs["http_session"] is mock_http
 
 
-@patch("aer.extract_satpy.io.extract_asset_safely")
+@patch("aereo.extract_satpy.io.extract_asset_safely")
 def test_extract_archives_expands_zip_with_sen3(mock_extract: MagicMock, tmp_path: Path) -> None:
     zip_path = tmp_path / "test.zip"
     zip_path.write_text("dummy")
@@ -140,7 +140,7 @@ def test_extract_archives_passes_through_non_zip() -> None:
     assert result == paths
 
 
-@patch("aer.extract_satpy.io.extract_asset_safely")
+@patch("aereo.extract_satpy.io.extract_asset_safely")
 def test_extract_archives_skips_unrecognised_files(mock_extract: MagicMock, tmp_path: Path) -> None:
     """Only files matching the satpy reader allowlist should be included.
 
@@ -170,7 +170,7 @@ def test_extract_archives_skips_unrecognised_files(mock_extract: MagicMock, tmp_
     assert len(result) == 2
 
 
-@patch("aer.extract_satpy.io.extract_asset_safely")
+@patch("aereo.extract_satpy.io.extract_asset_safely")
 def test_extract_archives_mixed_zip_and_non_zip(mock_extract: MagicMock, tmp_path: Path) -> None:
     zip_path = tmp_path / "test.zip"
     zip_path.write_text("dummy")
@@ -214,7 +214,7 @@ def _make_task_with_context(
     )
 
 
-@patch("aer.extract_satpy.io.cleanup_asset_safely")
+@patch("aereo.extract_satpy.io.cleanup_asset_safely")
 def test_cleanup_assets_passes_chunk_context(mock_cleanup: MagicMock) -> None:
     profile = AerProfile(
         name="test",

@@ -1,6 +1,6 @@
-# Examples — aer-extract-satpy
+# Examples — aereo-extract-satpy
 
-This directory contains runnable examples demonstrating how to use the `aer-extract-satpy` plugin.
+This directory contains runnable examples demonstrating how to use the `aereo-extract-satpy` plugin.
 
 ## Prerequisites
 

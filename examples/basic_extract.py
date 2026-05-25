@@ -1,5 +1,5 @@
 """
-Basic extraction example for aer-extract-satpy.
+Basic extraction example for aereo-extract-satpy.
 
 Runs the full AER pipeline:
 1. Search Earthdata for VIIRS VNP02IMG granules over the Atlantic.
@@ -11,9 +11,9 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 from shapely.geometry import box
-from aer.client import AerClient
-from aer.execution import LocalProcessBackend
-from aer.interfaces import AerProfile
+from aereo.client import AerClient
+from aereo.execution import LocalProcessBackend
+from aereo.interfaces import AerProfile
 
 
 def main():
