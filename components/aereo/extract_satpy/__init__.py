@@ -1,4 +1,4 @@
-"""aer-extract-satpy plugin.
+"""aereo-extract-satpy plugin.
 
 This package provides the SatpyExtractor for the AER ecosystem.  The
 codebase is organised into four focused modules:

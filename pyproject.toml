@@ -3,9 +3,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "aer-extract-satpy-workspace"
+name = "aereo-extract-satpy-workspace"
 version = "1.2.0"
-description = "aer plugin for Satpy-based data extraction"
+description = "aereo plugin for Satpy-based data extraction"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "Apache-2.0"
@@ -21,7 +21,7 @@ classifiers = [
 ]
 authors = [{ name = "Fran Dorr" }]
 dependencies = [
-    "aer-eo",
+    "aereo",
     "geopandas>=1.1.2",
     "pandas>=3.0.1",
     "pyhdf>=0.11.6",
@@ -32,10 +32,10 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/frandorr/aer-extract-satpy"
-Repository = "https://github.com/frandorr/aer-extract-satpy"
-Issues = "https://github.com/frandorr/aer-extract-satpy/issues"
-Documentation = "https://frandorr.github.io/aer-extract-satpy"
+Homepage = "https://github.com/frandorr/aereo-extract-satpy"
+Repository = "https://github.com/frandorr/aereo-extract-satpy"
+Issues = "https://github.com/frandorr/aereo-extract-satpy/issues"
+Documentation = "https://frandorr.github.io/aereo-extract-satpy"
 
 [tool.uv]
 managed = true
@@ -44,7 +44,7 @@ managed = true
 members = ["projects/*"]
 
 [tool.uv.sources]
-aer-eo = { path = "../aer/projects/aer-core", editable = true }
+aereo = { path = "../aereo/projects/aereo", editable = true }
 
 [tool.hatch.metadata]
 allow-direct-references = true

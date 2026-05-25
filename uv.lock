@@ -12,12 +12,12 @@ resolution-markers = [
 
 [manifest]
 members = [
-    "aer-extract-satpy",
-    "aer-extract-satpy-workspace",
+    "aereo-extract-satpy",
+    "aereo-extract-satpy-workspace",
 ]
 
 [[package]]
-name = "aer-eo"
+name = "aereo"
 version = "1.0.2"
 source = { editable = "../aer/projects/aer-core" }
 dependencies = [
@@ -28,8 +28,10 @@ dependencies = [
     { name = "pandas" },
     { name = "pandera", extra = ["geopandas"] },
     { name = "pyproj" },
+    { name = "rich" },
     { name = "shapely" },
     { name = "structlog" },
+    { name = "typer" },
     { name = "utm" },
 ]
 
@@ -42,17 +44,19 @@ requires-dist = [
     { name = "pandas", specifier = ">=3.0.1" },
     { name = "pandera", extras = ["geopandas"], specifier = ">=0.24" },
     { name = "pyproj", specifier = ">=3.7.1" },
+    { name = "rich", specifier = ">=13" },
     { name = "shapely", specifier = ">=2.1.2" },
     { name = "structlog", specifier = ">=25.5" },
+    { name = "typer", specifier = ">=0.12" },
     { name = "utm", specifier = ">=0.8.1" },
 ]
 
 [[package]]
-name = "aer-extract-satpy"
+name = "aereo-extract-satpy"
 version = "1.0.0"
-source = { editable = "projects/aer-extract-satpy" }
+source = { editable = "projects/aereo-extract-satpy" }
 dependencies = [
-    { name = "aer-eo" },
+    { name = "aereo" },
     { name = "filelock" },
     { name = "odc-geo" },
     { name = "pyresample" },
@@ -63,7 +67,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aer-eo", editable = "../aer/projects/aer-core" },
+    { name = "aereo", editable = "../aer/projects/aer-core" },
     { name = "filelock", specifier = ">=3.29.0" },
     { name = "odc-geo", specifier = ">=0.5.1" },
     { name = "pyresample", specifier = ">=1.35.0" },
@@ -73,11 +77,11 @@ requires-dist = [
 ]
 
 [[package]]
-name = "aer-extract-satpy-workspace"
+name = "aereo-extract-satpy-workspace"
 version = "1.2.0"
 source = { editable = "." }
 dependencies = [
-    { name = "aer-eo" },
+    { name = "aereo" },
     { name = "geopandas" },
     { name = "pandas" },
     { name = "pyhdf" },
@@ -97,7 +101,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aer-eo", editable = "../aer/projects/aer-core" },
+    { name = "aereo", editable = "../aer/projects/aer-core" },
     { name = "geopandas", specifier = ">=1.1.2" },
     { name = "pandas", specifier = ">=3.0.1" },
     { name = "pyhdf", specifier = ">=0.11.6" },

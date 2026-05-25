@@ -3,12 +3,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from aer.asset_downloader import (
+from aereo.asset_downloader import (
     cleanup_asset_safely,
     download_asset_safely,
     extract_asset_safely,
 )
-from aer.interfaces import ExtractionTask
+from aereo.interfaces import ExtractionTask
 from structlog import get_logger
 
 from .config import SatpyConfig, create_metadata_from_row

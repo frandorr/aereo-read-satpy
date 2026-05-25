@@ -1,6 +1,6 @@
-# 🚀 aer-extract-satpy
+# 🚀 aereo-extract-satpy
 
-The `aer-extract-satpy` plugin is an extraction component for the `aer` ecosystem. It leverages the powerful `satpy` library to process, resample, and composite satellite data from various sources into consistent grid cells.
+The `aereo-extract-satpy` plugin is an extraction component for the `aer` ecosystem. It leverages the powerful `satpy` library to process, resample, and composite satellite data from various sources into consistent grid cells.
 
 Powered by the [Polylith architecture](https://davidvujic.github.io/python-polylith-docs/setup/) and `uv`, this plugin simplifies the processing of diverse Earth Observation formats.
 
@@ -21,8 +21,8 @@ Powered by the [Polylith architecture](https://davidvujic.github.io/python-polyl
 from datetime import datetime, timezone
 from pathlib import Path
 from shapely.geometry import box
-from aer.client import AerClient
-from aer.interfaces import AerProfile
+from aereo.client import AerClient
+from aereo.interfaces import AerProfile
 
 # Define an AOI over the Atlantic Ocean
 aoi = box(-60, 30, -50, 40)
@@ -63,7 +63,7 @@ tasks = client.prepare_for_extraction(
 )
 
 # 4. Extract artifacts using the Satpy engine
-from aer.execution import LocalProcessBackend
+from aereo.execution import LocalProcessBackend
 backend = LocalProcessBackend(max_workers=2)
 artifacts = client.execute_tasks(tasks, backend=backend)
 
@@ -90,8 +90,8 @@ The plugin is split into four focused modules so each phase of the extraction pi
 
 This repository follows the **Polylith** workspace structure:
 
-*   **Components**: Core logic is located in `components/aer/extract_satpy/`.
-*   **Projects**: The deployable PyPI package is defined in `projects/aer-extract-satpy/`.
+*   **Components**: Core logic is located in `components/aereo/extract_satpy/`.
+*   **Projects**: The deployable PyPI package is defined in `projects/aereo-extract-satpy/`.
 *   **Tests**: Unit and integration tests in `test/`.
 
 ---
@@ -128,7 +128,7 @@ This plugin uses [Conventional Commits](https://www.conventionalcommits.org/) an
 1.  Commit changes with prefixes like `feat:`, `fix:`, or `chore:`.
 2.  Run the release script:
     ```bash
-    python3 .agents/scripts/release.py aer-extract-satpy
+    python3 .agents/scripts/release.py aereo-extract-satpy
     ```
 
 The CI/CD pipeline in `.github/workflows/release.yml` will automatically build and publish the package to PyPI upon new tag creation.

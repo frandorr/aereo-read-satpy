@@ -10,8 +10,8 @@ import numpy as np
 import rioxarray  # noqa: F401
 import shapely.ops
 import xarray as xr
-from aer.eoids import build_eoids_path
-from aer.interfaces import ExtractionTask
+from aereo.eoids import build_eoids_path
+from aereo.interfaces import ExtractionTask
 from odc.geo.geobox import GeoBox
 from pyresample.area_config import load_area_from_string
 from pyresample.geometry import SwathDefinition
@@ -201,7 +201,7 @@ def process_cells(
     When ``config.delay_writes`` is ``True``, raster writes are deferred
     via ``rioxarray``'s ``compute=False`` + ``lock=True`` and all writes
     are executed in a single ``dask.compute()`` call at the end.  This
-    mirrors the pattern used in ``aer-extract-odc-stac`` and can reduce
+    mirrors the pattern used in ``aereo-extract-odc-stac`` and can reduce
     peak memory when the resampled arrays are dask-backed because dask
     can stream chunks to disk rather than materialising every cell in
     memory before any I/O begins.

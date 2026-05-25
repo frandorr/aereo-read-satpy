@@ -3,7 +3,7 @@ requires = ["hatchling", "hatch-polylith-bricks"]
 build-backend = "hatchling.build"
 
 [project]
-name = "aer-extract-satpy"
+name = "aereo-extract-satpy"
 version = "1.0.0"
 description = "Polylith project for the extract-satpy plugin"
 readme = "README.md"
@@ -23,7 +23,7 @@ authors = [{ name = "frandorr" }]
 requires-python = ">=3.12"
 
 dependencies = [
-    "aer-eo",
+    "aereo",
     "filelock>=3.29.0",
     "odc-geo>=0.5.1",
     "pyresample>=1.35.0",
@@ -33,18 +33,18 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/frandorr/aer-extract-satpy"
-Issues = "https://github.com/frandorr/aer-extract-satpy/issues"
-Repository = "https://github.com/frandorr/aer-extract-satpy"
-Documentation = "https://frandorr.github.io/aer-extract-satpy"
+Homepage = "https://github.com/frandorr/aereo-extract-satpy"
+Issues = "https://github.com/frandorr/aereo-extract-satpy/issues"
+Repository = "https://github.com/frandorr/aereo-extract-satpy"
+Documentation = "https://frandorr.github.io/aereo-extract-satpy"
 
-[project.entry-points."aer.plugins"]
-extract_satpy = "aer.extract_satpy.core:SatpyExtractor"
+[project.entry-points."aereo.plugins"]
+extract_satpy = "aereo.extract_satpy.core:SatpyExtractor"
 
 [tool.hatch]
 build.dev-mode-dirs = [ "../../components", "../../bases", "../../development", "." ]
 build.hooks.polylith-bricks = {}
-build.targets.wheel.packages = ["aer"]
+build.targets.wheel.packages = ["aereo"]
 
 [tool.polylith]
-bricks."../../components/aer/extract_satpy" = "aer/extract_satpy"
+bricks."../../components/aereo/extract_satpy" = "aereo/extract_satpy"
