@@ -1,6 +1,6 @@
 # 🚀 aereo-extract-satpy
 
-The `aereo-extract-satpy` plugin is an extraction component for the `aer` ecosystem. It leverages the powerful `satpy` library to process, resample, and composite satellite data from various sources into consistent grid cells.
+The `aereo-extract-satpy` plugin is an extraction component for the `aereo` ecosystem. It leverages the powerful `satpy` library to process, resample, and composite satellite data from various sources into consistent grid cells.
 
 Powered by the [Polylith architecture](https://davidvujic.github.io/python-polylith-docs/setup/) and `uv`, this plugin simplifies the processing of diverse Earth Observation formats.
 
