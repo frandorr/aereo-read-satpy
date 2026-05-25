@@ -4,14 +4,13 @@ from typing import cast
 from unittest.mock import MagicMock
 
 import geopandas as gpd
-from shapely.geometry import Point
-
-from aereo.interfaces.core import AerProfile, ExtractionTask, GridConfig
 from aereo.extract_satpy.config import (
     create_metadata_from_row,
     resolve_config,
 )
+from aereo.interfaces.core import AerProfile, ExtractionTask, GridConfig
 from pandera.typing.geopandas import GeoDataFrame
+from shapely.geometry import Point
 
 
 def _make_task(profile: AerProfile, grid_config: GridConfig | None = None) -> ExtractionTask:
@@ -62,6 +61,22 @@ def test_resolve_config_extract_params_fallback():
     config = resolve_config(task, {"resampling": "bilinear", "calibration": "radiance"})
     assert config.resampling == "bilinear"
     assert config.calibration == "radiance"
+
+
+def test_resolve_config_predictor_and_zlevel():
+    profile = AerProfile(name="test", resolution=1000.0, collections={"VJ202IMG": ["I01"]})
+    task = _make_task(profile)
+    config = resolve_config(task, {"predictor": 2, "zlevel": 9})
+    assert config.predictor == 2
+    assert config.zlevel == 9
+
+
+def test_resolve_config_predictor_zlevel_defaults():
+    profile = AerProfile(name="test", resolution=1000.0, collections={"VJ202IMG": ["I01"]})
+    task = _make_task(profile)
+    config = resolve_config(task, {})
+    assert config.predictor is None
+    assert config.zlevel == 1
 
 
 def test_create_metadata_from_row():
