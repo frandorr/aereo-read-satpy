@@ -6,10 +6,9 @@ from typing import Any
 
 import attrs
 import cattrs
+from aereo.interfaces import ExtractionTask
 from attrs import field, frozen, validators
 from shapely.geometry.base import BaseGeometry
-
-from aereo.interfaces import ExtractionTask
 
 
 @attrs.frozen
@@ -29,6 +28,8 @@ class SatpyConfig:
     http_session: Any | None
     conform_to_shape: tuple[int, int] | None
     delay_writes: bool = False
+    predictor: int | None = None
+    zlevel: int = 1
 
 
 def resolve_config(
@@ -59,9 +60,7 @@ def resolve_config(
             variables = [dataset_name]
 
     if not variables:
-        raise ValueError(
-            f"No variables found in profile or params for collections {joined_collection}"
-        )
+        raise ValueError(f"No variables found in profile or params for collections {joined_collection}")
 
     # Resolve downloader with per-profile precedence
     downloader = extraction_task.profile.downloader or extract_params.get("downloader")
@@ -80,6 +79,8 @@ def resolve_config(
         http_session=params.get("http_session"),
         conform_to_shape=extraction_task.profile.conform_to,
         delay_writes=params.get("delay_writes", False),
+        predictor=params.get("predictor"),
+        zlevel=params.get("zlevel", 1),
     )
 
 

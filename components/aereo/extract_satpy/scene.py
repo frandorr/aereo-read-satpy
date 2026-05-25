@@ -22,6 +22,26 @@ from .config import SatpyConfig, create_extraction_artifact, create_metadata_fro
 
 logger = get_logger()
 
+
+def _resolve_predictor(config: SatpyConfig, dtype: np.dtype) -> int:
+    """Return the GDAL TIFF predictor to use.
+
+    * If the user supplied an explicit ``predictor`` in the task params,
+      that value is returned unchanged.
+    * For floating-point dtypes predictor **3** (floating-point differencing)
+      gives the best compression ratio with ``DEFLATE``.
+    * For integer, boolean, or mask dtypes predictor **3** is invalid and
+      will raise at write time, so we fall back to **1** (no prediction).
+      The user can still force predictor **2** (horizontal differencing) via
+      params when they know it is appropriate for their data.
+    """
+    if config.predictor is not None:
+        return config.predictor
+    if np.issubdtype(dtype, np.floating):
+        return 3
+    return 1
+
+
 # Suppress RuntimeWarnings emitted by dask worker threads when computing
 # trigonometric projections over NaN/space pixels (e.g. sin/cos on invalid
 # values at the edges of the satellite disk). These are benign and expected —
@@ -183,8 +203,7 @@ def build_scene(paths: list[str], config: SatpyConfig) -> Scene:
     for var in config.variables:
         if var not in available_datasets:
             raise ValueError(
-                f"Requested dataset {var} not available in {paths}. "
-                f"Available datasets: {available_datasets}"
+                f"Requested dataset {var} not available in {paths}. Available datasets: {available_datasets}"
             )
 
     scn.load(config.variables, calibration=config.calibration)
@@ -298,14 +317,16 @@ def process_cells(
 
             output_path.parent.mkdir(parents=True, exist_ok=True)
             stacked = xr.concat(cell_das, dim="band")
+            predictor = _resolve_predictor(config, stacked.dtype)
+            zlevel = config.zlevel
 
             if config.delay_writes:
                 delayed = stacked.rio.to_raster(
                     str(output_path),
                     driver="GTiff",
                     compress="deflate",
-                    predictor=3,
-                    zlevel=1,
+                    predictor=predictor,
+                    zlevel=zlevel,
                     compute=False,
                     lock=True,
                 )
@@ -316,8 +337,8 @@ def process_cells(
                     str(output_path),
                     driver="GTiff",
                     compress="deflate",
-                    predictor=3,
-                    zlevel=1,
+                    predictor=predictor,
+                    zlevel=zlevel,
                 )
 
             artifact = create_extraction_artifact(artifact_id, meta, output_path, gc_)

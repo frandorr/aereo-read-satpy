@@ -6,20 +6,20 @@ import geopandas as gpd
 import numpy as np
 import pytest
 import xarray as xr
-from odc.geo.geobox import GeoBox
-from shapely.geometry import Point, Polygon
-
 from aereo.extract_satpy.config import (
     SatpyConfig,
     resolve_config,
 )
 from aereo.extract_satpy.scene import (
     _crop_swath_to_cells,
+    _resolve_predictor,
     build_scene,
     process_cells,
 )
 from aereo.interfaces.core import AerProfile, ExtractionTask, GridConfig
+from odc.geo.geobox import GeoBox
 from pandera.typing.geopandas import GeoDataFrame
+from shapely.geometry import Point, Polygon
 
 
 def _make_task(profile: AerProfile, grid_config: GridConfig | None = None) -> ExtractionTask:
@@ -81,6 +81,7 @@ def _make_real_da(value: int, name: str) -> xr.DataArray:
 # ---------------------------------------------------------------------------
 # build_scene
 # ---------------------------------------------------------------------------
+
 
 @patch("aereo.extract_satpy.scene.Scene")
 def test_build_scene_loads_and_validates(mock_scene_cls: MagicMock) -> None:
@@ -165,11 +166,10 @@ def test_build_scene_raises_on_missing_variable(mock_scene_cls: MagicMock) -> No
 # process_cells
 # ---------------------------------------------------------------------------
 
+
 @patch("aereo.extract_satpy.scene.Scene")
 @patch("aereo.extract_satpy.scene.load_area_from_string")
-def test_process_cells_returns_artifacts(
-    mock_load_area: MagicMock, mock_scene_cls: MagicMock, tmp_path: Path
-) -> None:
+def test_process_cells_returns_artifacts(mock_load_area: MagicMock, mock_scene_cls: MagicMock, tmp_path: Path) -> None:
     mock_scene = MagicMock()
     mock_scene.available_dataset_names.return_value = ["I01"]
     mock_scene_cls.return_value = mock_scene
@@ -180,9 +180,7 @@ def test_process_cells_returns_artifacts(
     mock_load_area.return_value = MagicMock()
 
     mock_gc = MagicMock()
-    mock_gc.area_def.return_value = GeoBox.from_bbox(
-        (0, 0, 1000, 1000), "EPSG:32633", resolution=100
-    )
+    mock_gc.area_def.return_value = GeoBox.from_bbox((0, 0, 1000, 1000), "EPSG:32633", resolution=100)
     mock_gc.area_name.return_value = "test_area"
     mock_gc.utm_crs = "EPSG:32633"
     mock_gc.id.return_value = "cell_1"
@@ -203,6 +201,7 @@ def test_process_cells_returns_artifacts(
 
     assert len(artifacts) == 1
     from aereo.extract_satpy.config import ExtractionArtifact
+
     assert isinstance(artifacts[0], ExtractionArtifact)
 
 
@@ -223,9 +222,7 @@ def test_process_cells_skips_existing_file(
     mock_load_area.return_value = MagicMock()
 
     mock_gc = MagicMock()
-    mock_gc.area_def.return_value = GeoBox.from_bbox(
-        (0, 0, 1000, 1000), "EPSG:32633", resolution=100
-    )
+    mock_gc.area_def.return_value = GeoBox.from_bbox((0, 0, 1000, 1000), "EPSG:32633", resolution=100)
     mock_gc.area_name.return_value = "test_area"
     mock_gc.utm_crs = "EPSG:32633"
     mock_gc.id.return_value = "cell_1"
@@ -276,6 +273,7 @@ def test_process_cells_empty_grid_cells(mock_scene_cls: MagicMock) -> None:
 # _crop_swath_to_cells
 # ---------------------------------------------------------------------------
 
+
 def _make_mock_extraction_task(grid_cells: list[Any]) -> MagicMock:
     task = MagicMock()
     task.grid_cells = grid_cells
@@ -306,9 +304,7 @@ def test_crop_swath_detects_swath_definition() -> None:
     scn.values.return_value = [ds]
 
     mock_gc = MagicMock()
-    mock_gc.area_def.return_value = GeoBox.from_bbox(
-        (-5, 35, 5, 45), "EPSG:4326", resolution=0.1
-    )
+    mock_gc.area_def.return_value = GeoBox.from_bbox((-5, 35, 5, 45), "EPSG:4326", resolution=0.1)
 
     task = _make_mock_extraction_task([mock_gc])
     meta = _make_mock_meta()
@@ -343,9 +339,7 @@ def test_crop_swath_skips_area_definition() -> None:
     scn.values.return_value = [ds]
 
     mock_gc = MagicMock()
-    mock_gc.area_def.return_value = GeoBox.from_bbox(
-        (0, 0, 1000, 1000), "EPSG:32633", resolution=100
-    )
+    mock_gc.area_def.return_value = GeoBox.from_bbox((0, 0, 1000, 1000), "EPSG:32633", resolution=100)
 
     task = _make_mock_extraction_task([mock_gc])
     meta = _make_mock_meta()
@@ -370,9 +364,7 @@ def test_crop_swath_falls_back_on_antimeridian() -> None:
     scn.values.return_value = [ds]
 
     mock_gc = MagicMock()
-    mock_gc.area_def.return_value = GeoBox.from_bbox(
-        (0, 0, 1000, 1000), "EPSG:32633", resolution=100
-    )
+    mock_gc.area_def.return_value = GeoBox.from_bbox((0, 0, 1000, 1000), "EPSG:32633", resolution=100)
 
     task = _make_mock_extraction_task([mock_gc])
     meta = _make_mock_meta()
@@ -403,9 +395,7 @@ def test_crop_swath_falls_back_on_zero_overlap() -> None:
 
     mock_gc = MagicMock()
     # Cell far from the swath (swath is at lat 30-50, lon -10 to 10)
-    mock_gc.area_def.return_value = GeoBox.from_bbox(
-        (100, 60, 110, 70), "EPSG:4326", resolution=0.1
-    )
+    mock_gc.area_def.return_value = GeoBox.from_bbox((100, 60, 110, 70), "EPSG:4326", resolution=0.1)
 
     task = _make_mock_extraction_task([mock_gc])
     meta = _make_mock_meta()
@@ -435,9 +425,7 @@ def test_crop_swath_skips_shape_mismatch() -> None:
     scn.values.return_value = [ds_match, ds_mismatch]
 
     mock_gc = MagicMock()
-    mock_gc.area_def.return_value = GeoBox.from_bbox(
-        (-5, 35, 5, 45), "EPSG:4326", resolution=0.1
-    )
+    mock_gc.area_def.return_value = GeoBox.from_bbox((-5, 35, 5, 45), "EPSG:4326", resolution=0.1)
 
     task = _make_mock_extraction_task([mock_gc])
     meta = _make_mock_meta()
@@ -447,3 +435,71 @@ def test_crop_swath_skips_shape_mismatch() -> None:
     # Only I01 should have been set; I02 skipped due to shape mismatch
     assert scn.__setitem__.call_count == 1
     assert scn.__setitem__.call_args[0][0] == "I01"
+
+
+# ---------------------------------------------------------------------------
+# _resolve_predictor
+# ---------------------------------------------------------------------------
+
+
+def test_resolve_predictor_explicit_config_wins():
+    """When the user supplies an explicit predictor, it is returned unchanged."""
+    config = SatpyConfig(
+        variables=["I01"],
+        joined_collection="VJ202IMG",
+        reader=None,
+        resampling="nearest",
+        padding=0,
+        margin=0.0,
+        calibration="counts",
+        cache_dir=None,
+        downloader=None,
+        s3_client=None,
+        http_session=None,
+        conform_to_shape=None,
+        predictor=2,
+    )
+    assert _resolve_predictor(config, np.dtype("float32")) == 2
+    assert _resolve_predictor(config, np.dtype("bool")) == 2
+    assert _resolve_predictor(config, np.dtype("int16")) == 2
+
+
+def test_resolve_predictor_float_defaults_to_three():
+    """Floating-point dtypes get predictor=3 when no explicit value is set."""
+    config = SatpyConfig(
+        variables=["I01"],
+        joined_collection="VJ202IMG",
+        reader=None,
+        resampling="nearest",
+        padding=0,
+        margin=0.0,
+        calibration="counts",
+        cache_dir=None,
+        downloader=None,
+        s3_client=None,
+        http_session=None,
+        conform_to_shape=None,
+    )
+    assert _resolve_predictor(config, np.dtype("float32")) == 3
+    assert _resolve_predictor(config, np.dtype("float64")) == 3
+
+
+def test_resolve_predictor_non_float_defaults_to_one():
+    """Integer and boolean dtypes get predictor=1 when no explicit value is set."""
+    config = SatpyConfig(
+        variables=["I01"],
+        joined_collection="VJ202IMG",
+        reader=None,
+        resampling="nearest",
+        padding=0,
+        margin=0.0,
+        calibration="counts",
+        cache_dir=None,
+        downloader=None,
+        s3_client=None,
+        http_session=None,
+        conform_to_shape=None,
+    )
+    assert _resolve_predictor(config, np.dtype("int16")) == 1
+    assert _resolve_predictor(config, np.dtype("uint8")) == 1
+    assert _resolve_predictor(config, np.dtype("bool")) == 1
