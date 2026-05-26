@@ -11,9 +11,9 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 from shapely.geometry import box
-from aereo.client import AerClient
+from aereo.client import AereoClient
 from aereo.execution import LocalProcessBackend
-from aereo.interfaces import AerProfile
+from aereo.interfaces import AereoProfile
 
 
 def main():
@@ -30,7 +30,7 @@ def main():
     aoi = box(-60, 30, -50, 40)
 
     # Create a profile that searches Earthdata and extracts with Satpy
-    profile = AerProfile(
+    profile = AereoProfile(
         name="viirs_i1_band",
         resolution=375,
         collections={"VNP02IMG": ["I01"]},
@@ -46,7 +46,7 @@ def main():
     )
 
     # 1. Search for granules
-    client = AerClient()
+    client = AereoClient()
     search_results = client.search(
         profiles=[profile],
         intersects=aoi,

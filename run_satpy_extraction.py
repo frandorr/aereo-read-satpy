@@ -10,7 +10,7 @@ import time
 import geopandas as gpd
 from shapely import wkt
 
-from aereo.client import AerClient
+from aereo.client import AereoClient
 from aereo.execution import LocalProcessBackend
 from aereo.interfaces import ExtractionProfile
 
@@ -47,7 +47,7 @@ def main() -> None:
     aoi = _load_aoi(args.aoi.resolve() if args.aoi is not None else None)
 
     # --- Client Setup ---
-    client = AerClient()
+    client = AereoClient()
 
     # --- Search using aws-goes ---
     print("Searching...", flush=True)

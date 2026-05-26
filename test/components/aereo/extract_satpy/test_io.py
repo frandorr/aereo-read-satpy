@@ -5,13 +5,13 @@ from unittest.mock import MagicMock, patch
 import geopandas as gpd
 from shapely.geometry import Point
 
-from aereo.interfaces.core import AerProfile, ExtractionTask, GridConfig
+from aereo.interfaces.core import AereoProfile, ExtractionTask, GridConfig
 from aereo.extract_satpy.config import resolve_config
 from aereo.extract_satpy.io import cleanup_assets, download_assets, extract_archives
 from pandera.typing.geopandas import GeoDataFrame
 
 
-def _make_task(profile: AerProfile, grid_config: GridConfig | None = None) -> ExtractionTask:
+def _make_task(profile: AereoProfile, grid_config: GridConfig | None = None) -> ExtractionTask:
     df = gpd.GeoDataFrame(
         {
             "id": ["asset1"],
@@ -31,7 +31,7 @@ def _make_task(profile: AerProfile, grid_config: GridConfig | None = None) -> Ex
     )
 
 
-def _make_task_with_https(profile: AerProfile) -> ExtractionTask:
+def _make_task_with_https(profile: AereoProfile) -> ExtractionTask:
     df = gpd.GeoDataFrame(
         {
             "id": ["asset1"],
@@ -55,7 +55,7 @@ def _make_task_with_https(profile: AerProfile) -> ExtractionTask:
 @patch("aereo.extract_satpy.io.download_asset_safely")
 def test_download_assets_uses_https_for_custom_downloader(mock_download: MagicMock) -> None:
     mock_downloader = MagicMock()
-    profile = AerProfile(
+    profile = AereoProfile(
         name="test",
         resolution=1000.0,
         collections={"VJ202IMG": ["I01"]},
@@ -74,7 +74,7 @@ def test_download_assets_uses_https_for_custom_downloader(mock_download: MagicMo
 
 @patch("aereo.extract_satpy.io.download_asset_safely")
 def test_download_assets_uses_s3_when_no_custom_downloader(mock_download: MagicMock) -> None:
-    profile = AerProfile(
+    profile = AereoProfile(
         name="test",
         resolution=1000.0,
         collections={"VJ202IMG": ["I01"]},
@@ -95,7 +95,7 @@ def test_download_assets_passes_clients_and_downloader(mock_download: MagicMock)
     mock_downloader = MagicMock()
     mock_s3 = MagicMock()
     mock_http = MagicMock()
-    profile = AerProfile(
+    profile = AereoProfile(
         name="test",
         resolution=1000.0,
         collections={"VJ202IMG": ["I01"]},
@@ -190,7 +190,7 @@ def test_extract_archives_mixed_zip_and_non_zip(mock_extract: MagicMock, tmp_pat
 
 
 def _make_task_with_context(
-    profile: AerProfile,
+    profile: AereoProfile,
     task_context: dict[str, object],
     grid_config: GridConfig | None = None,
 ) -> ExtractionTask:
@@ -216,7 +216,7 @@ def _make_task_with_context(
 
 @patch("aereo.extract_satpy.io.cleanup_asset_safely")
 def test_cleanup_assets_passes_chunk_context(mock_cleanup: MagicMock) -> None:
-    profile = AerProfile(
+    profile = AereoProfile(
         name="test",
         resolution=1000.0,
         collections={"VJ202IMG": ["I01"]},
