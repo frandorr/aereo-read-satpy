@@ -4,7 +4,7 @@ from typing import Any, Sequence, cast
 
 import attrs
 import geopandas as gpd
-from aereo.interfaces import ExtractionTask, Extractor
+from aereo.interfaces import ExtractionTask, Extractor, PluginParam
 from aereo.schemas import ArtifactSchema
 from pandera.typing.geopandas import GeoDataFrame
 from structlog import get_logger
@@ -20,6 +20,14 @@ class SatpyExtractor(Extractor):
     """Generic extractor plugin using Satpy."""
 
     supported_collections: Sequence[str] = []
+
+    # Meta-level parameters forwarded to the download / IO layer.
+    optional_params = [
+        PluginParam(name="downloader", type="str", description="Custom downloader import path or callable"),
+        PluginParam(name="s3_client", type="str", description="Custom boto3 S3 client instance or import path"),
+        PluginParam(name="http_session", type="str", description="Custom requests session instance or import path"),
+        PluginParam(name="cache_dir", type="path", description="Local directory for cached downloads"),
+    ]
 
     def extract(
         self,
