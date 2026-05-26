@@ -16,13 +16,13 @@ from aereo.extract_satpy.scene import (
     build_scene,
     process_cells,
 )
-from aereo.interfaces.core import AerProfile, ExtractionTask, GridConfig
+from aereo.interfaces.core import AereoProfile, ExtractionTask, GridConfig
 from odc.geo.geobox import GeoBox
 from pandera.typing.geopandas import GeoDataFrame
 from shapely.geometry import Point, Polygon
 
 
-def _make_task(profile: AerProfile, grid_config: GridConfig | None = None) -> ExtractionTask:
+def _make_task(profile: AereoProfile, grid_config: GridConfig | None = None) -> ExtractionTask:
     df = gpd.GeoDataFrame(
         {
             "id": ["asset1"],
@@ -43,7 +43,7 @@ def _make_task(profile: AerProfile, grid_config: GridConfig | None = None) -> Ex
 
 
 def _make_task_with_grid_cells(
-    profile: AerProfile,
+    profile: AereoProfile,
     grid_cells: list[Any],
     task_context: dict[str, Any] | None = None,
     grid_config: GridConfig | None = None,
@@ -188,7 +188,7 @@ def test_process_cells_returns_artifacts(mock_load_area: MagicMock, mock_scene_c
     mock_gc.utm_footprint = Polygon([(0, 0), (1, 0), (1, 1), (0, 1)])
     mock_gc.geom = Polygon([(0, 0), (1, 0), (1, 1), (0, 1)])
 
-    profile = AerProfile(
+    profile = AereoProfile(
         name="test",
         resolution=1000.0,
         collections={"VJ202IMG": ["I01"]},
@@ -230,7 +230,7 @@ def test_process_cells_skips_existing_file(
     mock_gc.utm_footprint = Polygon([(0, 0), (1, 0), (1, 1), (0, 1)])
     mock_gc.geom = Polygon([(0, 0), (1, 0), (1, 1), (0, 1)])
 
-    profile = AerProfile(
+    profile = AereoProfile(
         name="test",
         resolution=1000.0,
         collections={"VJ202IMG": ["I01"]},
@@ -256,7 +256,7 @@ def test_process_cells_empty_grid_cells(mock_scene_cls: MagicMock) -> None:
     mock_scene.available_dataset_names.return_value = ["I01"]
     mock_scene_cls.return_value = mock_scene
 
-    profile = AerProfile(
+    profile = AereoProfile(
         name="test",
         resolution=1000.0,
         collections={"VJ202IMG": ["I01"]},

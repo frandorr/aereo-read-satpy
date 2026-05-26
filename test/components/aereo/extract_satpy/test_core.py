@@ -8,13 +8,13 @@ import pytest
 import xarray as xr
 from shapely.geometry import Point, Polygon
 
-from aereo.interfaces.core import AerProfile, ExtractionTask, GridConfig
+from aereo.interfaces.core import AereoProfile, ExtractionTask, GridConfig
 from aereo.extract_satpy.core import SatpyExtractor
 from aereo.schemas import ArtifactSchema
 from pandera.typing.geopandas import GeoDataFrame
 
 
-def _make_task(profile: AerProfile, grid_config: GridConfig | None = None) -> ExtractionTask:
+def _make_task(profile: AereoProfile, grid_config: GridConfig | None = None) -> ExtractionTask:
     df = gpd.GeoDataFrame(
         {
             "id": ["asset1"],
@@ -37,7 +37,7 @@ def _make_task(profile: AerProfile, grid_config: GridConfig | None = None) -> Ex
 def test_extract_uses_profile_downloader():
     """Profile-level downloader takes precedence over batch-level."""
     mock_downloader = MagicMock()
-    profile = AerProfile(
+    profile = AereoProfile(
         name="test",
         resolution=1000.0,
         collections={"VJ202IMG": ["I01"]},
@@ -59,7 +59,7 @@ def test_extract_uses_profile_downloader():
 def test_extract_falls_back_to_batch_downloader():
     """Batch-level downloader is used when profile.downloader is None."""
     batch_downloader = MagicMock()
-    profile = AerProfile(
+    profile = AereoProfile(
         name="test",
         resolution=1000.0,
         collections={"VJ202IMG": ["I01"]},
@@ -81,7 +81,7 @@ def test_extract_prefers_profile_downloader_over_batch():
     """Profile downloader wins when both profile and batch provide one."""
     profile_downloader = MagicMock()
     batch_downloader = MagicMock()
-    profile = AerProfile(
+    profile = AereoProfile(
         name="test",
         resolution=1000.0,
         collections={"VJ202IMG": ["I01"]},
@@ -105,7 +105,7 @@ def test_extract_prefers_profile_downloader_over_batch():
 def test_extract_uses_passed_extract_params_directly():
     """extract() uses the extract_params argument directly; profile.extract_params
     merging happens upstream in TaskRunner.run()."""
-    profile = AerProfile(
+    profile = AereoProfile(
         name="test",
         resolution=1000.0,
         collections={"VJ202IMG": ["I01"]},
@@ -131,7 +131,7 @@ def test_extract_uses_passed_extract_params_directly():
 
 
 def _make_task_with_grid_cells(
-    profile: AerProfile,
+    profile: AereoProfile,
     grid_cells: list[Any],
     task_context: dict[str, Any] | None = None,
     grid_config: GridConfig | None = None,
@@ -158,7 +158,7 @@ def _make_task_with_grid_cells(
 
 def test_extract_passes_conform_to_from_profile():
     """When profile.conform_to is set, area_def should receive it."""
-    profile = AerProfile(
+    profile = AereoProfile(
         name="test",
         resolution=1000.0,
         collections={"VJ202IMG": ["I01"]},
@@ -213,7 +213,7 @@ def test_extract_passes_conform_to_from_profile():
 
 def test_extract_uses_natural_shape_when_no_conform_to():
     """When task_context has no conform_to_shape, area_def should use natural shape."""
-    profile = AerProfile(
+    profile = AereoProfile(
         name="test",
         resolution=1000.0,
         collections={"VJ202IMG": ["I01"]},
@@ -280,7 +280,7 @@ def test_extract_produces_single_multiband_file(tmp_path):
     """A profile with 3 variables must yield 1 file with 3 bands."""
     import rasterio
 
-    profile = AerProfile(
+    profile = AereoProfile(
         name="test",
         resolution=1000.0,
         collections={"VJ202IMG": ["I01", "I02", "I03"]},
@@ -356,7 +356,7 @@ def test_extract_does_not_overwrite_bands(tmp_path):
     """Each band in the output must contain distinct non-zero data."""
     import rasterio
 
-    profile = AerProfile(
+    profile = AereoProfile(
         name="test",
         resolution=1000.0,
         collections={"VJ202IMG": ["I01", "I02", "I03"]},
@@ -434,7 +434,7 @@ def test_extract_reads_margin_from_grid_config():
     """margin should be read from grid_config, not task_context."""
     gc = GridConfig(target_grid_dist=10_000, target_grid_margin=6.8)
     task = _make_task_with_grid_cells(
-        AerProfile(name="test", resolution=1000.0, collections={"VJ202IMG": ["I01"]}),
+        AereoProfile(name="test", resolution=1000.0, collections={"VJ202IMG": ["I01"]}),
         [MagicMock()],
         grid_config=gc,
     )
@@ -445,7 +445,7 @@ def test_extract_no_longer_merges_prepare_params():
     """ExtractionTask no longer has prepare_params; extract should not fail."""
     gc = GridConfig(target_grid_dist=10_000)
     task = _make_task_with_grid_cells(
-        AerProfile(name="test", resolution=1000.0, collections={"VJ202IMG": ["I01"]}),
+        AereoProfile(name="test", resolution=1000.0, collections={"VJ202IMG": ["I01"]}),
         [MagicMock()],
         grid_config=gc,
     )
@@ -456,7 +456,7 @@ def test_extract_calls_helpers_in_correct_order():
     """extract() should resolve config → download → extract → build → process → cleanup."""
     from odc.geo.geobox import GeoBox
 
-    profile = AerProfile(
+    profile = AereoProfile(
         name="test",
         resolution=1000.0,
         collections={"VJ202IMG": ["I01"]},
@@ -553,7 +553,7 @@ def test_extract_crops_swath_before_resample(tmp_path):
         def unload(self) -> None:
             pass
 
-    profile = AerProfile(
+    profile = AereoProfile(
         name="test",
         resolution=1000.0,
         collections={"VJ202IMG": ["I01"]},
