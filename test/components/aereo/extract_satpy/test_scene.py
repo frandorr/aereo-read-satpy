@@ -99,8 +99,7 @@ def test_build_scene_loads_and_validates(mock_scene_cls: MagicMock) -> None:
         calibration="radiance",
         cache_dir=None,
         downloader=None,
-        s3_client=None,
-        http_session=None,
+
         conform_to_shape=None,
     )
 
@@ -127,8 +126,7 @@ def test_build_scene_auto_detects_reader(mock_scene_cls: MagicMock) -> None:
         calibration="counts",
         cache_dir=None,
         downloader=None,
-        s3_client=None,
-        http_session=None,
+
         conform_to_shape=None,
     )
 
@@ -153,8 +151,7 @@ def test_build_scene_raises_on_missing_variable(mock_scene_cls: MagicMock) -> No
         calibration="counts",
         cache_dir=None,
         downloader=None,
-        s3_client=None,
-        http_session=None,
+
         conform_to_shape=None,
     )
 
@@ -454,8 +451,7 @@ def test_resolve_predictor_explicit_config_wins():
         calibration="counts",
         cache_dir=None,
         downloader=None,
-        s3_client=None,
-        http_session=None,
+
         conform_to_shape=None,
         predictor=2,
     )
@@ -476,8 +472,7 @@ def test_resolve_predictor_float_defaults_to_three():
         calibration="counts",
         cache_dir=None,
         downloader=None,
-        s3_client=None,
-        http_session=None,
+
         conform_to_shape=None,
     )
     assert _resolve_predictor(config, np.dtype("float32")) == 3
@@ -496,8 +491,7 @@ def test_resolve_predictor_non_float_defaults_to_one():
         calibration="counts",
         cache_dir=None,
         downloader=None,
-        s3_client=None,
-        http_session=None,
+
         conform_to_shape=None,
     )
     assert _resolve_predictor(config, np.dtype("int16")) == 1

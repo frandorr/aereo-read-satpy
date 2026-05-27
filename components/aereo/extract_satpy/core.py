@@ -24,8 +24,6 @@ class SatpyExtractor(Extractor):
     # Meta-level parameters forwarded to the download / IO layer.
     optional_params = [
         PluginParam(name="downloader", type="str", description="Custom downloader import path or callable"),
-        PluginParam(name="s3_client", type="str", description="Custom boto3 S3 client instance or import path"),
-        PluginParam(name="http_session", type="str", description="Custom requests session instance or import path"),
         PluginParam(name="cache_dir", type="path", description="Local directory for cached downloads"),
     ]
 
@@ -52,7 +50,7 @@ class SatpyExtractor(Extractor):
         Args:
             extraction_task: The task containing assets and grid cells to extract.
             extract_params: Meta-level or tool-level parameters (e.g.
-                ``downloader``, ``s3_client``, ``http_session``, ``cache_dir``).
+                ``downloader``, ``cache_dir``).
                 Domain-specific configuration such as ``padding``,
                 ``resampling``, ``calibration``, ``reader``, and ``satellite``
                 should be defined on ``extraction_task.profile``.

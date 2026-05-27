@@ -90,30 +90,6 @@ def test_download_assets_uses_s3_when_no_custom_downloader(mock_download: MagicM
     assert paths == [str(call_kwargs["local_path"])]
 
 
-@patch("aereo.extract_satpy.io.download_asset_safely")
-def test_download_assets_passes_clients_and_downloader(mock_download: MagicMock) -> None:
-    mock_downloader = MagicMock()
-    mock_s3 = MagicMock()
-    mock_http = MagicMock()
-    profile = AereoProfile(
-        name="test",
-        resolution=1000.0,
-        collections={"VJ202IMG": ["I01"]},
-        downloader=mock_downloader,
-    )
-    task = _make_task(profile)
-    config = resolve_config(
-        task, {"s3_client": mock_s3, "http_session": mock_http}
-    )
-
-    download_assets(task, config)
-
-    call_kwargs = mock_download.call_args.kwargs
-    assert call_kwargs["downloader"] is mock_downloader
-    assert call_kwargs["s3_client"] is mock_s3
-    assert call_kwargs["http_session"] is mock_http
-
-
 @patch("aereo.extract_satpy.io.extract_asset_safely")
 def test_extract_archives_expands_zip_with_sen3(mock_extract: MagicMock, tmp_path: Path) -> None:
     zip_path = tmp_path / "test.zip"

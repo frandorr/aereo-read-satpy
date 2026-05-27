@@ -12,8 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from shapely.geometry import box
 from aereo.client import AereoClient
-from aereo.execution import LocalProcessBackend
-from aereo.interfaces import AereoProfile
+from aereo.backends import LocalProcessBackend
+from aereo.interfaces import AereoProfile, GridConfig
 
 
 def main():
@@ -62,11 +62,11 @@ def main():
     # 2. Prepare extraction tasks
     output_dir = Path("./extracted/viirs")
     tasks = client.prepare_for_extraction(
-        search_results=search_results,
-        target_aoi=aoi,
-        uri=str(output_dir),
+        search_results,
         profiles=[profile],
-        target_grid_dist=10_000,
+        uri=str(output_dir),
+        grid_config=GridConfig(target_grid_dist=10_000),
+        target_aoi=aoi,
     )
     print(f"Prepared {len(tasks)} extraction tasks")
 

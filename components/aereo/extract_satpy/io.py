@@ -43,8 +43,6 @@ def download_assets(task: ExtractionTask, config: SatpyConfig) -> list[str]:
         download_asset_safely(
             href=href,
             local_path=meta_row.local_path,
-            s3_client=config.s3_client,
-            http_session=config.http_session,
             downloader=config.downloader,
         )
         local_paths.append(str(meta_row.local_path))

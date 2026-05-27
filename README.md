@@ -21,14 +21,14 @@ Powered by the [Polylith architecture](https://davidvujic.github.io/python-polyl
 from datetime import datetime, timezone
 from pathlib import Path
 from shapely.geometry import box
-from aereo.client import AerClient
-from aereo.interfaces import AerProfile
+from aereo.client import AereoClient
+from aereo.interfaces import AereoProfile, GridConfig
 
 # Define an AOI over the Atlantic Ocean
 aoi = box(-60, 30, -50, 40)
 
 # 1. Create a profile that searches Earthdata and extracts with Satpy
-profile = AerProfile(
+profile = AereoProfile(
     name="viirs_i1_band",
     resolution=375,
     collections={"VNP02IMG": ["I01"]},
@@ -44,7 +44,7 @@ profile = AerProfile(
 )
 
 # 2. Search for granules
-client = AerClient()
+client = AereoClient()
 search_results = client.search(
     profiles=[profile],
     intersects=aoi,
@@ -55,15 +55,15 @@ search_results = client.search(
 # 3. Prepare extraction tasks
 output_dir = Path("./extracted/viirs")
 tasks = client.prepare_for_extraction(
-    search_results=search_results,
-    target_aoi=aoi,
-    uri=str(output_dir),
+    search_results,
     profiles=[profile],
-    target_grid_dist=10_000,
+    uri=str(output_dir),
+    grid_config=GridConfig(target_grid_dist=10_000),
+    target_aoi=aoi,
 )
 
 # 4. Extract artifacts using the Satpy engine
-from aereo.execution import LocalProcessBackend
+from aereo.backends import LocalProcessBackend
 backend = LocalProcessBackend(max_workers=2)
 artifacts = client.execute_tasks(tasks, backend=backend)
 

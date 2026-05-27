@@ -24,8 +24,6 @@ class SatpyConfig:
     calibration: str
     cache_dir: str | None
     downloader: Any | None
-    s3_client: Any | None
-    http_session: Any | None
     conform_to_shape: tuple[int, int] | None
     delay_writes: bool = False
     predictor: int | None = None
@@ -75,8 +73,6 @@ def resolve_config(
         calibration=params.get("calibration", "counts"),
         cache_dir=params.get("cache_dir"),
         downloader=downloader,
-        s3_client=params.get("s3_client"),
-        http_session=params.get("http_session"),
         conform_to_shape=extraction_task.profile.conform_to,
         delay_writes=params.get("delay_writes", False),
         predictor=params.get("predictor"),

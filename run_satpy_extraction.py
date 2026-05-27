@@ -11,8 +11,8 @@ import geopandas as gpd
 from shapely import wkt
 
 from aereo.client import AereoClient
-from aereo.execution import LocalProcessBackend
-from aereo.interfaces import ExtractionProfile
+from aereo.backends import LocalProcessBackend
+from aereo.interfaces import AereoProfile, GridConfig
 
 
 def _load_aoi(aoi_path: Path | None) -> object:
@@ -51,13 +51,27 @@ def main() -> None:
 
     # --- Search using aws-goes ---
     print("Searching...", flush=True)
+    profiles = [
+        AereoProfile(
+            name="goes_band",
+            resolution=2000,
+            collections={"ABI-L1b-RadF": [BAND]},
+            plugin_hints={"search": "search_aws_goes", "extract": "extract_satpy"},
+            search_params={"satellite": "GOES-19"},
+            extract_params={
+                "reader": "abi_l1b",
+                "padding": 0,
+                "resampling": "nearest",
+                "calibration": "radiance",
+                "satellite": "G19",
+            },
+        )
+    ]
     results = client.search(
-        collections=["ABI-L1b-RadF"],  # GOES ABI Full disk
+        profiles=profiles,
         start_datetime=DATE_START,
         end_datetime=DATE_END,
         intersects=aoi,
-        search_params={"ABI-L1b-RadF": {"satellite": "GOES-19"}},
-        plugin_hints={"ABI-L1b-RadF": "search_aws_goes"},
     )
 
     print(f"Found {len(results)} results", flush=True)
@@ -69,35 +83,18 @@ def main() -> None:
     # --- Prepare Extraction ---
     uri = "extract_test_satpy"
 
-    # Create profile with variables for satpy
-    profiles = [
-        ExtractionProfile(
-            name="goes_band",
-            resolution=2000,
-            collections={"ABI-L1b-RadF": [BAND]},
-            extract_params={
-                "reader": "abi_l1b",
-                "padding": 0,
-                "resampling": "nearest",
-                "calibration": "radiance",
-                "satellite": "G19",
-            },
-        )
-    ]
-
-    prepare_params = {
-        "target_grid_dist": 100000,
-        "target_grid_overlap": False,
-        "cells_per_chunk": 10,
-    }
+    grid = GridConfig(
+        target_grid_dist=100000,
+        target_grid_overlap=False,
+    )
 
     tasks = client.prepare_for_extraction(
         results,
-        target_aoi=aoi,
-        uri=uri,
         profiles=profiles,
-        prepare_params=prepare_params,
-        plugin_hints={"ABI-L1b-RadF": "extract_satpy"},  # force satpy extractor
+        uri=uri,
+        grid_config=grid,
+        target_aoi=aoi,
+        cells_per_chunk=10,
     )
 
     print(f"Prepared {len(tasks)} extraction tasks", flush=True)
