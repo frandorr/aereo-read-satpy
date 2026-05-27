@@ -13,7 +13,24 @@ from shapely.geometry.base import BaseGeometry
 
 @attrs.frozen
 class SatpyConfig:
-    """All configuration resolved from task + extract_params."""
+    """All configuration resolved from task + extract_params.
+
+    Attributes:
+        variables: List of dataset variables to extract.
+        joined_collection: Collection identifier used in filenames.
+        reader: Satpy reader name (``None`` for auto-detection).
+        resampling: Resampling algorithm (e.g. ``"nearest"``).
+        padding: Pixel padding around each grid cell.
+        margin: Geographic margin in CRS units.
+        calibration: Satpy calibration mode.
+        cache_dir: Optional local cache for downloaded assets.
+        downloader: Optional custom downloader callable.
+        conform_to_shape: Optional forced output shape ``(height, width)``.
+        delay_writes: Defer raster I/O to a single ``dask.compute`` call.
+        predictor: Optional GDAL TIFF predictor override.
+        zlevel: DEFLATE compression level.
+        download_workers: Max threads for concurrent asset downloads.
+    """
 
     variables: list[str]
     joined_collection: str
@@ -28,13 +45,26 @@ class SatpyConfig:
     delay_writes: bool = False
     predictor: int | None = None
     zlevel: int = 1
+    download_workers: int | None = None
 
 
 def resolve_config(
     extraction_task: ExtractionTask,
     extract_params: dict[str, Any],
 ) -> SatpyConfig:
-    """Build a :class:`SatpyConfig` from *extraction_task* and *extract_params*."""
+    """Build a :class:`SatpyConfig` from *extraction_task* and *extract_params*.
+
+    Args:
+        extraction_task: The extraction task containing profile, assets, and grid config.
+        extract_params: Additional parameters forwarded from the engine (e.g.
+            ``downloader``, ``cache_dir``).
+
+    Returns:
+        Resolved ``SatpyConfig`` ready for use by the extractor.
+
+    Raises:
+        ValueError: If no variables can be resolved from the profile or params.
+    """
     params = dict(extract_params)
 
     # Gather all collections present in the task
@@ -77,11 +107,18 @@ def resolve_config(
         delay_writes=params.get("delay_writes", False),
         predictor=params.get("predictor"),
         zlevel=params.get("zlevel", 1),
+        download_workers=params.get("download_workers"),
     )
 
 
 @frozen
 class ExtractionArtifact:
+    """Represents a single extracted raster artifact and its spatial metadata.
+
+    This object is returned by :func:`create_extraction_artifact` and
+    consumed by the AER engine to register the output in the artifact store.
+    """
+
     id: str = field(validator=validators.instance_of(str))
     source_ids: str
     start_time: datetime
@@ -98,6 +135,12 @@ class ExtractionArtifact:
 
 @frozen
 class SatpyExtractionMetadata:
+    """Per-granule metadata needed to build :class:`ExtractionArtifact` instances.
+
+    Created from the first asset row of an extraction task and reused
+    across all grid cells for that granule.
+    """
+
     granule_id: str
     dataset_name: str
     collection: str
@@ -117,13 +160,43 @@ converter.register_structure_hook(datetime, lambda v, _: v if isinstance(v, date
 converter.register_structure_hook(BaseGeometry, lambda v, _: v)
 
 
+def build_meta_params(config: SatpyConfig) -> dict[str, Any]:
+    """Build the minimal parameter dict for metadata creation.
+
+    Args:
+        config: Resolved Satpy configuration.
+
+    Returns:
+        Dictionary with ``dataset_name`` and ``calibration`` keys.
+    """
+    return {
+        "dataset_name": config.variables[0] if config.variables else "unknown",
+        "calibration": config.calibration,
+    }
+
+
+def _first_variable(config: SatpyConfig) -> str | None:
+    """Return the first configured variable, or ``None`` if empty."""
+    return config.variables[0] if config.variables else None
+
+
 def create_extraction_artifact(
     artifact_id: str,
     meta: SatpyExtractionMetadata,
     output_path: Path,
     gc_: Any,
 ) -> ExtractionArtifact:
-    """Helper to create an ExtractionArtifact from metadata and a grid cell."""
+    """Create an :class:`ExtractionArtifact` from metadata and a grid cell.
+
+    Args:
+        artifact_id: Unique identifier for the artifact.
+        meta: Granule metadata shared across all grid cells.
+        output_path: Filesystem path where the raster was written.
+        gc_: Grid-cell object providing geometry and UTM metadata.
+
+    Returns:
+        Populated ``ExtractionArtifact`` instance.
+    """
     data = {
         "id": artifact_id,
         "source_ids": meta.source_ids,
@@ -148,7 +221,18 @@ def create_metadata_from_row(
     dataset_name: str | None = None,
     collection: str | None = None,
 ) -> SatpyExtractionMetadata:
-    """Prepare SatpyExtractionMetadata from a task asset row and parameters."""
+    """Prepare :class:`SatpyExtractionMetadata` from a task asset row and parameters.
+
+    Args:
+        row: A single asset row (e.g. from ``task.assets.iloc[i]``).
+        extra_params: Dictionary with ``dataset_name`` and ``calibration`` keys.
+        extraction_task: The parent extraction task (used for resolution, URI, etc.).
+        dataset_name: Optional override for the dataset name.
+        collection: Optional override for the collection identifier.
+
+    Returns:
+        Populated ``SatpyExtractionMetadata`` instance.
+    """
     if dataset_name is None:
         dataset_name = extra_params.get("dataset_name", "unknown")
 

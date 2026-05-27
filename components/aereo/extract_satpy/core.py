@@ -25,6 +25,19 @@ class SatpyExtractor(Extractor):
     optional_params = [
         PluginParam(name="downloader", type="str", description="Custom downloader import path or callable"),
         PluginParam(name="cache_dir", type="path", description="Local directory for cached downloads"),
+        PluginParam(name="reader", type="str", description="Satpy reader name"),
+        PluginParam(name="resampler", type="str", description="Resampler name", default="nearest"),
+        PluginParam(
+            name="calibration",
+            type="str",
+            description="Calibration name",
+            default="counts",
+            choices=["counts", "reflectance", "radiance", "brightness_temperature"],
+        ),
+        PluginParam(name="delay_writes", type="bool", description="Delay writes to disk", default=False),
+        PluginParam(name="predictor", type="str", description="Compression predictor", default=None),
+        PluginParam(name="zlevel", type="int", description="Compression level", default=1),
+        PluginParam(name="download_workers", type="int", description="Max threads for concurrent asset downloads", default=None),
     ]
 
     def extract(
@@ -84,6 +97,12 @@ class SatpyExtractor(Extractor):
 
         Prefer ``extraction_task.grid_cells`` (set by :meth:`prepare_for_extraction`)
         so that engines use the exact, pre-computed subset of cells.
+
+        Args:
+            extraction_task: The task whose grid cells should be retrieved.
+
+        Returns:
+            Sequence of grid-cell objects.
         """
         if hasattr(extraction_task, "grid_cells") and extraction_task.grid_cells:
             return extraction_task.grid_cells

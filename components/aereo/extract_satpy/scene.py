@@ -3,6 +3,7 @@ from __future__ import annotations
 import gc
 import hashlib
 import warnings
+from pathlib import Path
 from typing import Any, Sequence
 
 import dask
@@ -18,7 +19,13 @@ from pyresample.geometry import SwathDefinition
 from satpy.scene import Scene
 from structlog import get_logger
 
-from .config import SatpyConfig, create_extraction_artifact, create_metadata_from_row
+from .config import (
+    SatpyConfig,
+    _first_variable,
+    build_meta_params,
+    create_extraction_artifact,
+    create_metadata_from_row,
+)
 
 logger = get_logger()
 
@@ -90,7 +97,18 @@ _logging.getLogger("satpy.readers.core.yaml_reader").addFilter(_AncillaryFilter(
 
 
 def _geobox_to_pyresample_yaml(geobox: GeoBox, area_id: str) -> str:
-    """Construct a pyresample-compatible YAML string from an odc-geo GeoBox."""
+    """Construct a pyresample-compatible YAML string from an odc-geo GeoBox.
+
+    Args:
+        geobox: The odc-geo GeoBox defining the target area.
+        area_id: Identifier string for the area definition.
+
+    Returns:
+        YAML snippet accepted by :func:`pyresample.area_config.load_area_from_string`.
+
+    Raises:
+        ValueError: If the GeoBox has no CRS or no EPSG code.
+    """
     crs = geobox.crs
     if crs is None:
         raise ValueError("Cannot convert GeoBox to pyresample YAML: GeoBox has no CRS")
@@ -113,26 +131,11 @@ def _geobox_to_pyresample_yaml(geobox: GeoBox, area_id: str) -> str:
     )
 
 
-def _crop_swath_to_cells(
-    scn: Scene,
-    variables: Sequence[str],
+def _compute_cell_bounds(
     extraction_task: ExtractionTask,
     meta: Any,
-) -> None:
-    """Crop all loaded datasets to the bounding box of the task's grid cells.
-
-    Only applies when datasets are on a ``SwathDefinition``. Gridded scenes
-    (``AreaDefinition``) are left untouched. The crop is performed once per
-    task, before the per-cell ``resample()`` loop.
-    """
-    if not variables:
-        return
-
-    sample_ds = scn[variables[0]]
-    area = sample_ds.attrs.get("area")
-    if not isinstance(area, SwathDefinition):
-        return
-
+) -> tuple[float, float, float, float] | None:
+    """Return the WGS-84 bounding box of all grid cells, or ``None`` if empty."""
     padding = extraction_task.profile.padding or 0
     target_grid_margin = extraction_task.grid_config.target_grid_margin
     conform_to_shape = extraction_task.profile.conform_to
@@ -149,10 +152,41 @@ def _crop_swath_to_cells(
         extents.append(wgs84_extent.geom)
 
     if not extents:
-        return
+        return None
 
     union = shapely.ops.unary_union(extents)
-    bounds = union.bounds  # (min_lon, min_lat, max_lon, max_lat)
+    return union.bounds  # (min_lon, min_lat, max_lon, max_lat)
+
+
+def _crop_swath_to_cells(
+    scn: Scene,
+    variables: Sequence[str],
+    extraction_task: ExtractionTask,
+    meta: Any,
+) -> None:
+    """Crop all loaded datasets to the bounding box of the task's grid cells.
+
+    Only applies when datasets are on a ``SwathDefinition``. Gridded scenes
+    (``AreaDefinition``) are left untouched. The crop is performed once per
+    task, before the per-cell ``resample()`` loop.
+
+    Args:
+        scn: The satpy Scene containing loaded datasets.
+        variables: List of loaded variable names to inspect for swath geometry.
+        extraction_task: The task defining grid cells and profile settings.
+        meta: Granule metadata (used for resolution and padding lookups).
+    """
+    if not variables:
+        return
+
+    sample_ds = scn[variables[0]]
+    area = sample_ds.attrs.get("area")
+    if not isinstance(area, SwathDefinition):
+        return
+
+    bounds = _compute_cell_bounds(extraction_task, meta)
+    if bounds is None:
+        return
 
     if bounds[0] > bounds[2]:
         logger.warning("swath_crop_antimeridian_skip", bounds=bounds)
@@ -193,13 +227,24 @@ def _crop_swath_to_cells(
 
 
 def build_scene(paths: list[str], config: SatpyConfig) -> Scene:
-    """Initialise a satpy :class:`Scene`, validate variables, and load datasets."""
+    """Initialise a satpy :class:`Scene`, validate variables, and load datasets.
+
+    Args:
+        paths: List of scene-ready file paths.
+        config: Resolved Satpy configuration with reader, variables, and calibration.
+
+    Returns:
+        A satpy Scene with the requested datasets loaded.
+
+    Raises:
+        ValueError: If any requested variable is not available in the provided files.
+    """
     if config.reader:
         scn = Scene(filenames=paths, reader=config.reader)
     else:
         scn = Scene(filenames=paths)
 
-    available_datasets = scn.available_dataset_names()
+    available_datasets = set(scn.available_dataset_names())
     for var in config.variables:
         if var not in available_datasets:
             raise ValueError(
@@ -208,6 +253,95 @@ def build_scene(paths: list[str], config: SatpyConfig) -> Scene:
 
     scn.load(config.variables, calibration=config.calibration)
     return scn
+
+
+def _resample_cell_data(
+    scn: Scene,
+    gc_: Any,
+    meta: Any,
+    config: SatpyConfig,
+) -> tuple[Any, list[Any]]:
+    """Resample *scn* to a single grid cell and extract DataArrays.
+
+    Args:
+        scn: The source satpy Scene.
+        gc_: Grid-cell object defining the target area.
+        meta: Granule metadata (used for resolution and area naming).
+        config: Resolved Satpy configuration.
+
+    Returns:
+        Tuple of ``(resampled_scene, list_of_cell_dataarrays)``.
+    """
+    area_def_obj = gc_.area_def(
+        meta.resolution,
+        padding=config.padding,
+        margin=config.margin,
+        conform_to=config.conform_to_shape,
+    )
+    utm_crs = gc_.utm_crs
+
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore",
+            message="You will likely lose important projection information",
+            category=UserWarning,
+            module="pyproj",
+        )
+        area_id = gc_.area_name(meta.resolution)
+        area_yaml = _geobox_to_pyresample_yaml(area_def_obj, area_id)
+        target_area = load_area_from_string(area_yaml, area_id)
+
+        rsampled_scn = scn.resample(
+            target_area,
+            unload=True,
+            generate=False,
+            resampler=config.resampling,
+            **({"cache_dir": config.cache_dir} if config.cache_dir else {}),
+        )
+
+    cell_das: list[Any] = []
+    for var in config.variables:
+        cell_da = rsampled_scn[var]
+        cell_da = cell_da.rio.write_crs(utm_crs)
+        cell_das.append(cell_da)
+
+    return rsampled_scn, cell_das
+
+
+def _write_cell_raster(
+    stacked: Any,
+    output_path: Path,
+    config: SatpyConfig,
+    delayed_writes: list[Any],
+) -> None:
+    """Write a stacked DataArray to disk, optionally deferring the computation.
+
+    Args:
+        stacked: The xarray DataArray to persist.
+        output_path: Destination file path.
+        config: Resolved Satpy configuration.
+        delayed_writes: Mutable list that receives deferred write objects
+            when ``config.delay_writes`` is ``True``.
+    """
+    predictor = _resolve_predictor(config, stacked.dtype)
+    raster_kwargs = {
+        "driver": "GTiff",
+        "compress": "deflate",
+        "predictor": predictor,
+        "zlevel": config.zlevel,
+    }
+
+    if config.delay_writes:
+        delayed = stacked.rio.to_raster(
+            str(output_path),
+            compute=False,
+            lock=True,
+            **raster_kwargs,
+        )
+        if delayed is not None:
+            delayed_writes.append(delayed)
+    else:
+        stacked.rio.to_raster(str(output_path), **raster_kwargs)
 
 
 def process_cells(
@@ -228,15 +362,12 @@ def process_cells(
     Returns a list of :class:`ExtractionArtifact` objects.
     """
     first_row = extraction_task.assets.iloc[0]
-    params: dict[str, Any] = {
-        "calibration": config.calibration,
-        "dataset_name": config.variables[0] if config.variables else "unknown",
-    }
+    params = build_meta_params(config)
     meta = create_metadata_from_row(
         first_row,
         params,
         extraction_task,
-        dataset_name=config.variables[0] if config.variables else None,
+        dataset_name=_first_variable(config),
         collection=config.joined_collection,
     )
 
@@ -248,51 +379,13 @@ def process_cells(
 
     artifacts: list[Any] = []
     delayed_writes: list[Any] = []
+    _variables_hash_key = "+".join(config.variables)
 
     for gc_ in grid_cells:
-        # Metadata for this grid cell (shared across all variables)
-        meta = create_metadata_from_row(
-            first_row,
-            params,
-            extraction_task,
-            dataset_name=config.variables[0] if config.variables else None,
-            collection=config.joined_collection,
-        )
-
-        area_def_obj = gc_.area_def(
-            meta.resolution,
-            padding=config.padding,
-            margin=config.margin,
-            conform_to=config.conform_to_shape,
-        )
-        utm_crs = gc_.utm_crs
-
         rsampled_scn = None
         cell_das: list[Any] = []
         try:
-            with warnings.catch_warnings():
-                warnings.filterwarnings(
-                    "ignore",
-                    message="You will likely lose important projection information",
-                    category=UserWarning,
-                    module="pyproj",
-                )
-                area_id = gc_.area_name(meta.resolution)
-                area_yaml = _geobox_to_pyresample_yaml(area_def_obj, area_id)
-                target_area = load_area_from_string(area_yaml, area_id)
-
-                rsampled_scn = scn.resample(
-                    target_area,
-                    unload=True,
-                    generate=False,
-                    resampler=config.resampling,
-                    **({"cache_dir": config.cache_dir} if config.cache_dir else {}),
-                )
-
-            for var in config.variables:
-                cell_da = rsampled_scn[var]
-                cell_da = cell_da.rio.write_crs(utm_crs)
-                cell_das.append(cell_da)
+            rsampled_scn, cell_das = _resample_cell_data(scn, gc_, meta, config)
 
             output_path = build_eoids_path(
                 local_dir=meta.local_dir,
@@ -307,7 +400,7 @@ def process_cells(
 
             area_name = gc_.area_name(meta.resolution)
             artifact_id = hashlib.md5(
-                f"{meta.granule_id}_{area_name}_{'+'.join(config.variables)}".encode()
+                f"{meta.granule_id}_{area_name}_{_variables_hash_key}".encode()
             ).hexdigest()
 
             if output_path.exists():
@@ -317,29 +410,7 @@ def process_cells(
 
             output_path.parent.mkdir(parents=True, exist_ok=True)
             stacked = xr.concat(cell_das, dim="band")
-            predictor = _resolve_predictor(config, stacked.dtype)
-            zlevel = config.zlevel
-
-            if config.delay_writes:
-                delayed = stacked.rio.to_raster(
-                    str(output_path),
-                    driver="GTiff",
-                    compress="deflate",
-                    predictor=predictor,
-                    zlevel=zlevel,
-                    compute=False,
-                    lock=True,
-                )
-                if delayed is not None:
-                    delayed_writes.append(delayed)
-            else:
-                stacked.rio.to_raster(
-                    str(output_path),
-                    driver="GTiff",
-                    compress="deflate",
-                    predictor=predictor,
-                    zlevel=zlevel,
-                )
+            _write_cell_raster(stacked, output_path, config, delayed_writes)
 
             artifact = create_extraction_artifact(artifact_id, meta, output_path, gc_)
             artifacts.append(artifact)

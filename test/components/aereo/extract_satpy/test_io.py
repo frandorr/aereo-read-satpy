@@ -52,7 +52,7 @@ def _make_task_with_https(profile: AereoProfile) -> ExtractionTask:
     )
 
 
-@patch("aereo.extract_satpy.io.download_asset_safely")
+@patch("aereo.extract_satpy.io.download_assets_safely")
 def test_download_assets_uses_https_for_custom_downloader(mock_download: MagicMock) -> None:
     mock_downloader = MagicMock()
     profile = AereoProfile(
@@ -68,11 +68,11 @@ def test_download_assets_uses_https_for_custom_downloader(mock_download: MagicMo
 
     assert mock_download.called
     call_kwargs = mock_download.call_args.kwargs
-    assert call_kwargs["href"].startswith("https")
-    assert paths == [str(call_kwargs["local_path"])]
+    assert call_kwargs["hrefs"][0].startswith("https")
+    assert paths == [str(call_kwargs["local_paths"][0])]
 
 
-@patch("aereo.extract_satpy.io.download_asset_safely")
+@patch("aereo.extract_satpy.io.download_assets_safely")
 def test_download_assets_uses_s3_when_no_custom_downloader(mock_download: MagicMock) -> None:
     profile = AereoProfile(
         name="test",
@@ -86,8 +86,8 @@ def test_download_assets_uses_s3_when_no_custom_downloader(mock_download: MagicM
 
     assert mock_download.called
     call_kwargs = mock_download.call_args.kwargs
-    assert call_kwargs["href"].startswith("s3")
-    assert paths == [str(call_kwargs["local_path"])]
+    assert call_kwargs["hrefs"][0].startswith("s3")
+    assert paths == [str(call_kwargs["local_paths"][0])]
 
 
 @patch("aereo.extract_satpy.io.extract_asset_safely")

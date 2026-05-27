@@ -1,17 +1,15 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
-
 from aereo.asset_downloader import (
     cleanup_asset_safely,
-    download_asset_safely,
+    download_assets_safely,
     extract_asset_safely,
 )
 from aereo.interfaces import ExtractionTask
 from structlog import get_logger
 
-from .config import SatpyConfig, create_metadata_from_row
+from .config import SatpyConfig, build_meta_params, create_metadata_from_row
 
 logger = get_logger()
 
@@ -21,15 +19,20 @@ def download_assets(task: ExtractionTask, config: SatpyConfig) -> list[str]:
 
     When a custom *downloader* is configured, HTTPS URLs are preferred over S3
     so that the downloader receives a scheme it can handle.
+
+    Args:
+        task: The extraction task containing asset references.
+        config: Resolved Satpy configuration.
+
+    Returns:
+        List of local filesystem paths to the downloaded assets.
     """
     # Minimal params needed by ``create_metadata_from_row`` for the download
     # phase (calibration and dataset_name do not affect path resolution).
-    params: dict[str, Any] = {
-        "dataset_name": config.variables[0] if config.variables else "unknown",
-        "calibration": config.calibration,
-    }
+    params = build_meta_params(config)
 
-    local_paths: list[str] = []
+    hrefs: list[str] = []
+    local_paths: list[Path] = []
     for _, row in task.assets.iterrows():
         meta_row = create_metadata_from_row(
             row, params, task, collection=config.joined_collection
@@ -40,31 +43,40 @@ def download_assets(task: ExtractionTask, config: SatpyConfig) -> list[str]:
             if https_url:
                 href = https_url
 
-        download_asset_safely(
-            href=href,
-            local_path=meta_row.local_path,
-            downloader=config.downloader,
-        )
-        local_paths.append(str(meta_row.local_path))
+        hrefs.append(href)
+        local_paths.append(meta_row.local_path)
+
+    download_assets_safely(
+        hrefs=hrefs,
+        local_paths=local_paths,
+        downloader=config.downloader,
+        max_workers=config.download_workers,
+    )
+
+    for lp in local_paths:
         logger.debug(
             "file_downloaded",
-            local_path=str(meta_row.local_path),
+            local_path=str(lp),
             engine="pyresample",
         )
 
-    return local_paths
+    return [str(lp) for lp in local_paths]
+
+
+_SEN3_EXCLUDED_SUFFIX = "_unc.nc"
+_SEN3_EXCLUDED_FILES = frozenset({
+    "removed_pixels.nc",
+    "time_coordinates.nc",
+    "tie_geo_coordinates.nc",
+})
 
 
 def _allowed_sen3_file(path: Path) -> bool:
     """Return True for NetCDF files that satpy's OLCI reader can load."""
     name = path.name
-    if name.endswith("_unc.nc"):
+    if name.endswith(_SEN3_EXCLUDED_SUFFIX):
         return False
-    if name in {
-        "removed_pixels.nc",
-        "time_coordinates.nc",
-        "tie_geo_coordinates.nc",
-    }:
+    if name in _SEN3_EXCLUDED_FILES:
         return False
     return True
 
@@ -76,6 +88,12 @@ def extract_archives(local_paths: list[str]) -> list[str]:
     partially overwrite the same extraction directory.
 
     Non-ZIP paths are returned unchanged.
+
+    Args:
+        local_paths: List of local file paths (may include ``.zip`` files).
+
+    Returns:
+        List of scene-ready file paths with archives expanded.
     """
     scene_paths: list[str] = []
     for p in local_paths:
@@ -104,7 +122,12 @@ def extract_archives(local_paths: list[str]) -> list[str]:
 
 
 def cleanup_assets(local_paths: list[str], task: ExtractionTask) -> None:
-    """Remove downloaded assets, respecting chunked-task context."""
+    """Remove downloaded assets, respecting chunked-task context.
+
+    Args:
+        local_paths: List of local file paths to clean up.
+        task: The extraction task (used to read ``chunk_id`` / ``total_chunks``).
+    """
     for local_path in local_paths:
         cleanup_asset_safely(
             local_path=Path(local_path),
