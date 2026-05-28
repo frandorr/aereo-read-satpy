@@ -91,7 +91,9 @@ def resolve_config(
         raise ValueError(f"No variables found in profile or params for collections {joined_collection}")
 
     # Resolve downloader with per-profile precedence
-    downloader = extraction_task.profile.downloader or extract_params.get("downloader")
+    from aereo.interfaces import Extractor
+
+    downloader = Extractor.resolve_downloader(extraction_task, extract_params)
 
     return SatpyConfig(
         variables=variables,

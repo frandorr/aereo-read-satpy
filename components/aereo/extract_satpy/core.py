@@ -91,19 +91,4 @@ class SatpyExtractor(Extractor):
         gdf = gpd.GeoDataFrame([attrs.asdict(a) for a in artifacts], geometry="geometry")
         return cast(GeoDataFrame[ArtifactSchema], ArtifactSchema.validate(gdf))
 
-    @staticmethod
-    def _get_grid_cells(extraction_task: ExtractionTask) -> Sequence[Any]:
-        """Return the grid cells for a task.
 
-        Prefer ``extraction_task.grid_cells`` (set by :meth:`prepare_for_extraction`)
-        so that engines use the exact, pre-computed subset of cells.
-
-        Args:
-            extraction_task: The task whose grid cells should be retrieved.
-
-        Returns:
-            Sequence of grid-cell objects.
-        """
-        if hasattr(extraction_task, "grid_cells") and extraction_task.grid_cells:
-            return extraction_task.grid_cells
-        return extraction_task.task_context.get("grid_cells", [])
