@@ -8,7 +8,7 @@ version = "1.0.0"
 description = "Polylith project for the extract-satpy plugin"
 readme = "README.md"
 license = "Apache-2.0"
-keywords = ["satellite", "remote-sensing", "earth-observation", "aer", "plugin"]
+keywords = ["satellite", "remote-sensing", "earth-observation", "aereo", "plugin"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Science/Research",
