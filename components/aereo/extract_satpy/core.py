@@ -1,94 +1,126 @@
-import gc
-from collections.abc import Mapping
-from typing import Any, Sequence, cast
+from __future__ import annotations
 
-import attrs
-import geopandas as gpd
-from aereo.interfaces import ExtractionTask, Extractor, PluginParam
-from aereo.schemas import ArtifactSchema
-from pandera.typing.geopandas import GeoDataFrame
+import gc
+from typing import Any
+
+import xarray as xr
+from aereo.interfaces import ExtractionTask, Reader, infer_dataset_time_bounds
+from satpy.scene import Scene
 from structlog import get_logger
 
-from .config import resolve_config
 from .io import cleanup_assets, download_assets, extract_archives
-from .scene import build_scene, process_cells
 
 logger = get_logger()
 
+READER_MAP: dict[str, str] = {
+    "S3OLCI": "olci_l1b",
+    "S3SLSTR": "slstr_l1b",
+    "VJ202IMG": "viirs_l1b",
+    "VNP02IMG": "viirs_l1b",
+}
 
-class SatpyExtractor(Extractor):
-    """Generic extractor plugin using Satpy."""
 
-    supported_collections: Sequence[str] = []
+def _resolve_reader(collection: str | None, reader: str | None) -> str | None:
+    """Resolve satpy reader from explicit param or collection mapping.
 
-    # Meta-level parameters forwarded to the download / IO layer.
-    optional_params = [
-        PluginParam(name="downloader", type="str", description="Custom downloader import path or callable"),
-        PluginParam(name="cache_dir", type="path", description="Local directory for cached downloads"),
-        PluginParam(name="reader", type="str", description="Satpy reader name"),
-        PluginParam(name="resampler", type="str", description="Resampler name", default="nearest"),
-        PluginParam(
-            name="calibration",
-            type="str",
-            description="Calibration name",
-            default="counts",
-            choices=["counts", "reflectance", "radiance", "brightness_temperature"],
-        ),
-        PluginParam(name="delay_writes", type="bool", description="Delay writes to disk", default=False),
-        PluginParam(name="predictor", type="str", description="Compression predictor", default=None),
-        PluginParam(name="zlevel", type="int", description="Compression level", default=1),
-        PluginParam(name="download_workers", type="int", description="Max threads for concurrent asset downloads", default=None),
-    ]
+    Args:
+        collection: Collection name (e.g. ``"S3OLCI"``).
+        reader: Explicit satpy reader name (e.g. ``"olci_l1b"``).
 
-    def extract(
-        self,
-        extraction_task: ExtractionTask,
-        extract_params: Mapping[str, Any] | None = None,
-    ) -> GeoDataFrame[ArtifactSchema]:
-        """Extract using satpy Scene.resample() with pyresample AreaDefinitions.
+    Returns:
+        The resolved reader name, or ``None`` for auto-detection.
+    """
+    if reader is not None:
+        return reader
+    if collection is not None:
+        return READER_MAP.get(collection)
+    return None
 
-        Memory management: the Scene, resampled scenes, and DataArrays are
-        explicitly deleted after use.  ``gc.collect()`` is called at key
-        points to ensure dask graphs and xarray circular references are
-        reclaimed promptly — this is critical when running under process-based
-        backends because each worker process runs many tasks sequentially.
 
-        Swath-based scenes (e.g. VIIRS, MODIS, Sentinel-3 OLCI/SLSTR) are
-        automatically pre-cropped to the bounding box of the task's grid-cell
-        union before the per-cell ``resample()`` loop. This avoids redundant
-        full-swath projection for every cell. Gridded scenes (e.g. GOES ABI)
-        are unaffected. Pre-crop is skipped when the cell union spans the
-        antimeridian or does not overlap the swath.
+class ReadSatpy(Reader):
+    """Satpy-based Reader plugin for AEREO.
+
+    Reads raw satellite data using Satpy and returns it as an
+    :class:`~aereo.interfaces.AereoDataset` (``xarray.Dataset``) in the
+    native CRS.  Resampling, reprojection, and file writing are handled
+    by separate pipeline stages.
+    """
+
+    reader: str | None = None
+    calibration: str = "counts"
+    variables: list[str] | None = None
+    cache_dir: str | None = None
+    downloader: Any | None = None
+    download_workers: int | None = None
+
+    def __call__(self, task: ExtractionTask) -> xr.Dataset:
+        """Read data for the given task.
 
         Args:
-            extraction_task: The task containing assets and grid cells to extract.
-            extract_params: Meta-level or tool-level parameters (e.g.
-                ``downloader``, ``cache_dir``).
-                Domain-specific configuration such as ``padding``,
-                ``resampling``, ``calibration``, ``reader``, and ``satellite``
-                should be defined on ``extraction_task.profile``.
+            task: The extraction task containing assets to read.
 
         Returns:
-            GeoDataFrame containing references to extracted artifacts.
+            ``xr.Dataset`` containing the loaded data variables with
+            inferred temporal bounds.
+
+        Raises:
+            ValueError: If a requested variable is not available in the
+                downloaded assets.
         """
-        config = resolve_config(extraction_task, dict(extract_params or {}))
-        local_paths = download_assets(extraction_task, config)
+        local_paths = download_assets(
+            task,
+            downloader=self.downloader,
+            download_workers=self.download_workers,
+        )
         scene_paths = extract_archives(local_paths)
 
-        scene = build_scene(scene_paths, config)
+        reader = self.reader
+        if reader is None and not task.assets.empty:
+            collection = task.assets["collection"].iloc[0]
+            reader = _resolve_reader(collection, None)
+
         try:
-            artifacts = process_cells(scene, extraction_task, config)
+            ds = self._read_scene(scene_paths, reader=reader)
         finally:
-            scene.unload()
-            del scene
-            gc.collect()
+            cleanup_assets(local_paths, task)
 
-        cleanup_assets(local_paths, extraction_task)
+        ds = infer_dataset_time_bounds(ds)
+        return ds
 
-        if not artifacts:
-            raise ValueError(f"All grid cells failed for granule: {config.joined_collection}")
+    def _read_scene(
+        self,
+        scene_paths: list[str],
+        *,
+        reader: str | None = None,
+    ) -> xr.Dataset:
+        """Build a satpy Scene from *scene_paths* and return as ``xr.Dataset``."""
+        if reader:
+            scn = Scene(filenames=scene_paths, reader=reader)
+        else:
+            scn = Scene(filenames=scene_paths)
 
-        gdf = gpd.GeoDataFrame([attrs.asdict(a) for a in artifacts], geometry="geometry")
-        return cast(GeoDataFrame[ArtifactSchema], ArtifactSchema.validate(gdf))
+        variables = self.variables
+        if variables is None:
+            variables = list(scn.available_dataset_names())
 
+        available = set(scn.available_dataset_names())
+        missing = [var for var in variables if var not in available]
+        if missing:
+            raise ValueError(
+                f"Requested datasets not available in {scene_paths}: {missing}. "
+                f"Available datasets: {available}"
+            )
 
+        scn.load(variables, calibration=self.calibration)
+
+        data_vars: dict[str, xr.DataArray] = {}
+        for var in variables:
+            data_vars[var] = scn[var]
+
+        ds = xr.Dataset(data_vars)
+
+        scn.unload()
+        del scn
+        gc.collect()
+
+        return ds

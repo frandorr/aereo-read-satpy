@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any, cast
+
 from aereo.asset_downloader import (
     cleanup_asset_safely,
     download_assets_safely,
@@ -9,12 +11,15 @@ from aereo.asset_downloader import (
 from aereo.interfaces import ExtractionTask
 from structlog import get_logger
 
-from .config import SatpyConfig, build_meta_params, create_metadata_from_row
-
 logger = get_logger()
 
 
-def download_assets(task: ExtractionTask, config: SatpyConfig) -> list[str]:
+def download_assets(
+    task: ExtractionTask,
+    *,
+    downloader: Any | None = None,
+    download_workers: int | None = None,
+) -> list[str]:
     """Download every file referenced in *task* and return local paths.
 
     When a custom *downloader* is configured, HTTPS URLs are preferred over S3
@@ -22,42 +27,36 @@ def download_assets(task: ExtractionTask, config: SatpyConfig) -> list[str]:
 
     Args:
         task: The extraction task containing asset references.
-        config: Resolved Satpy configuration.
+        downloader: Optional custom downloader callable.
+        download_workers: Max threads for concurrent asset downloads.
 
     Returns:
         List of local filesystem paths to the downloaded assets.
     """
-    # Minimal params needed by ``create_metadata_from_row`` for the download
-    # phase (calibration and dataset_name do not affect path resolution).
-    params = build_meta_params(config)
-
     hrefs: list[str] = []
     local_paths: list[Path] = []
     for _, row in task.assets.iterrows():
-        meta_row = create_metadata_from_row(
-            row, params, task, collection=config.joined_collection
-        )
-        href = meta_row.href
-        if config.downloader is not None:
+        href = cast(str, row["href"])
+        if downloader is not None:
             https_url = row.get("https_url")
             if https_url:
-                href = https_url
-
+                href = cast(str, https_url)
         hrefs.append(href)
-        local_paths.append(meta_row.local_path)
+        local_path = Path(task.uri).absolute() / Path(href).name
+        local_paths.append(local_path)
 
     download_assets_safely(
         hrefs=hrefs,
         local_paths=local_paths,
-        downloader=config.downloader,
-        max_workers=config.download_workers,
+        downloader=downloader,
+        max_workers=download_workers,
     )
 
     for lp in local_paths:
         logger.debug(
             "file_downloaded",
             local_path=str(lp),
-            engine="pyresample",
+            engine="satpy",
         )
 
     return [str(lp) for lp in local_paths]
@@ -126,7 +125,8 @@ def cleanup_assets(local_paths: list[str], task: ExtractionTask) -> None:
 
     Args:
         local_paths: List of local file paths to clean up.
-        task: The extraction task (used to read ``chunk_id`` / ``total_chunks``).
+        task: The extraction task (used to read ``chunk_id`` / ``total_chunks``
+            from ``task_context``).
     """
     for local_path in local_paths:
         cleanup_asset_safely(

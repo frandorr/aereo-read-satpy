@@ -1,3 +1,7 @@
+"""Tests for IO helpers."""
+
+from __future__ import annotations
+
 from pathlib import Path
 from typing import cast
 from unittest.mock import MagicMock, patch
@@ -5,66 +9,51 @@ from unittest.mock import MagicMock, patch
 import geopandas as gpd
 from shapely.geometry import Point
 
-from aereo.interfaces.core import AereoProfile, ExtractionTask, GridConfig
-from aereo.extract_satpy.config import resolve_config
 from aereo.extract_satpy.io import cleanup_assets, download_assets, extract_archives
+from aereo.interfaces import ExtractionTask, GridConfig
 from pandera.typing.geopandas import GeoDataFrame
 
 
-def _make_task(profile: AereoProfile, grid_config: GridConfig | None = None) -> ExtractionTask:
+def _make_task(
+    *,
+    hrefs: list[str] | None = None,
+    https_urls: list[str] | None = None,
+    uri: str = "/tmp/test_output",
+    task_context: dict | None = None,
+) -> ExtractionTask:
+    hrefs = hrefs or ["https://example.com/file.nc"]
     df = gpd.GeoDataFrame(
         {
-            "id": ["asset1"],
-            "collection": ["VJ202IMG"],
-            "start_time": ["2023-01-01T00:00:00"],
-            "end_time": ["2023-01-01T00:01:00"],
-            "href": ["https://example.com/file.nc"],
+            "id": [f"asset{i}" for i in range(len(hrefs))],
+            "collection": ["VJ202IMG"] * len(hrefs),
+            "start_time": ["2023-01-01T00:00:00"] * len(hrefs),
+            "end_time": ["2023-01-01T00:01:00"] * len(hrefs),
+            "href": hrefs,
         },
-        geometry=[Point(0, 0)],
+        geometry=[Point(0, 0)] * len(hrefs),
     )
+    if https_urls:
+        df["https_url"] = https_urls
+
     return ExtractionTask(
         assets=cast(GeoDataFrame, df),
-        profile=profile,
-        uri=str(Path("/tmp/test_output")),
-        grid_cells=[],
-        grid_config=grid_config or GridConfig(target_grid_dist=10_000),
-    )
-
-
-def _make_task_with_https(profile: AereoProfile) -> ExtractionTask:
-    df = gpd.GeoDataFrame(
-        {
-            "id": ["asset1"],
-            "collection": ["VJ202IMG"],
-            "start_time": ["2023-01-01T00:00:00"],
-            "end_time": ["2023-01-01T00:01:00"],
-            "href": ["s3://bucket/file.nc"],
-            "https_url": ["https://example.com/file.nc"],
-        },
-        geometry=[Point(0, 0)],
-    )
-    return ExtractionTask(
-        assets=cast(GeoDataFrame, df),
-        profile=profile,
-        uri=str(Path("/tmp/test_output")),
+        pipeline=[],
+        uri=uri,
         grid_cells=[],
         grid_config=GridConfig(target_grid_dist=10_000),
+        task_context=task_context or {},
     )
 
 
 @patch("aereo.extract_satpy.io.download_assets_safely")
 def test_download_assets_uses_https_for_custom_downloader(mock_download: MagicMock) -> None:
     mock_downloader = MagicMock()
-    profile = AereoProfile(
-        name="test",
-        resolution=1000.0,
-        collections={"VJ202IMG": ["I01"]},
-        downloader=mock_downloader,
+    task = _make_task(
+        hrefs=["s3://bucket/file.nc"],
+        https_urls=["https://example.com/file.nc"],
     )
-    task = _make_task_with_https(profile)
-    config = resolve_config(task, {})
 
-    paths = download_assets(task, config)
+    paths = download_assets(task, downloader=mock_downloader)
 
     assert mock_download.called
     call_kwargs = mock_download.call_args.kwargs
@@ -74,15 +63,12 @@ def test_download_assets_uses_https_for_custom_downloader(mock_download: MagicMo
 
 @patch("aereo.extract_satpy.io.download_assets_safely")
 def test_download_assets_uses_s3_when_no_custom_downloader(mock_download: MagicMock) -> None:
-    profile = AereoProfile(
-        name="test",
-        resolution=1000.0,
-        collections={"VJ202IMG": ["I01"]},
+    task = _make_task(
+        hrefs=["s3://bucket/file.nc"],
+        https_urls=["https://example.com/file.nc"],
     )
-    task = _make_task_with_https(profile)
-    config = resolve_config(task, {})
 
-    paths = download_assets(task, config)
+    paths = download_assets(task)
 
     assert mock_download.called
     call_kwargs = mock_download.call_args.kwargs
@@ -99,7 +85,6 @@ def test_extract_archives_expands_zip_with_sen3(mock_extract: MagicMock, tmp_pat
     extract_dir.mkdir()
     sen3_dir = extract_dir / "foo.SEN3"
     sen3_dir.mkdir()
-    # Use a real radiance filename that the allowlist recognises
     nc_file = sen3_dir / "Oa08_radiance.nc"
     nc_file.write_text("fake nc")
 
@@ -118,11 +103,6 @@ def test_extract_archives_passes_through_non_zip() -> None:
 
 @patch("aereo.extract_satpy.io.extract_asset_safely")
 def test_extract_archives_skips_unrecognised_files(mock_extract: MagicMock, tmp_path: Path) -> None:
-    """Only files matching the satpy reader allowlist should be included.
-
-    Sentinel-3 .SEN3 dirs contain *_unc.nc, removed_pixels.nc,
-    time_coordinates.nc, etc. that satpy cannot load.
-    """
     zip_path = tmp_path / "test.zip"
     zip_path.write_text("dummy")
 
@@ -130,10 +110,8 @@ def test_extract_archives_skips_unrecognised_files(mock_extract: MagicMock, tmp_
     extract_dir.mkdir()
     sen3_dir = extract_dir / "foo.SEN3"
     sen3_dir.mkdir()
-    # Recognised by allowlist
     (sen3_dir / "Oa08_radiance.nc").write_text("fake nc")
     (sen3_dir / "geo_coordinates.nc").write_text("fake geo")
-    # NOT recognised — should be filtered out
     (sen3_dir / "Oa08_radiance_unc.nc").write_text("fake unc")
     (sen3_dir / "removed_pixels.nc").write_text("fake")
     (sen3_dir / "time_coordinates.nc").write_text("fake")
@@ -153,11 +131,9 @@ def test_extract_archives_mixed_zip_and_non_zip(mock_extract: MagicMock, tmp_pat
     nc_path = tmp_path / "file.nc"
     nc_path.write_text("fake nc")
 
-    # Pre-create the extract dir (no .SEN3 inside) so zip fallback path is exercised
     extract_dir = tmp_path / "test"
     extract_dir.mkdir()
 
-    # No .SEN3 dir inside, so zip falls back to original path
     result = extract_archives([str(zip_path), str(nc_path)])
 
     assert len(result) == 2
@@ -165,39 +141,9 @@ def test_extract_archives_mixed_zip_and_non_zip(mock_extract: MagicMock, tmp_pat
     assert result[1] == str(nc_path)
 
 
-def _make_task_with_context(
-    profile: AereoProfile,
-    task_context: dict[str, object],
-    grid_config: GridConfig | None = None,
-) -> ExtractionTask:
-    df = gpd.GeoDataFrame(
-        {
-            "id": ["asset1"],
-            "collection": ["VJ202IMG"],
-            "start_time": ["2023-01-01T00:00:00"],
-            "end_time": ["2023-01-01T00:01:00"],
-            "href": ["https://example.com/file.nc"],
-        },
-        geometry=[Point(0, 0)],
-    )
-    return ExtractionTask(
-        assets=cast(GeoDataFrame, df),
-        profile=profile,
-        uri=str(Path("/tmp/test_output")),
-        grid_cells=[],
-        grid_config=grid_config or GridConfig(target_grid_dist=10_000),
-        task_context=task_context,
-    )
-
-
 @patch("aereo.extract_satpy.io.cleanup_asset_safely")
 def test_cleanup_assets_passes_chunk_context(mock_cleanup: MagicMock) -> None:
-    profile = AereoProfile(
-        name="test",
-        resolution=1000.0,
-        collections={"VJ202IMG": ["I01"]},
-    )
-    task = _make_task_with_context(profile, {"chunk_id": 3, "total_chunks": 10})
+    task = _make_task(task_context={"chunk_id": 3, "total_chunks": 10})
 
     cleanup_assets(["/tmp/file1.nc", "/tmp/file2.nc"], task)
 

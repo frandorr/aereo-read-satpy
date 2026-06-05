@@ -1,16 +1,13 @@
 """aereo-extract-satpy plugin.
 
-This package provides the SatpyExtractor for the AER ecosystem.  The
-codebase is organised into four focused modules:
+This package provides the :class:`ReadSatpy` Reader for the AEREO
+framework.  The codebase is organised into focused modules:
 
-* `core`      – SatpyExtractor class and the thin `extract()` orchestrator.
-* `config`    – `SatpyConfig` dataclass and `resolve_config()`.
-* `io`        – Download, archive extraction, and cleanup helpers.
-* `scene`     – Scene building, swath cropping, and per-cell processing.
-
-Only `SatpyExtractor` is re-exported at the package level.
+* `core` – :class:`ReadSatpy` Reader implementation.
+* `io`   – Download, archive extraction, and cleanup helpers.
+* `scene` – Scene building and variable validation helpers.
 """
 
-from .core import SatpyExtractor
+from .core import ReadSatpy
 
-__all__ = ["SatpyExtractor"]
+__all__ = ["ReadSatpy"]

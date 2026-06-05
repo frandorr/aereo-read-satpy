@@ -39,7 +39,7 @@ Repository = "https://github.com/frandorr/aereo-extract-satpy"
 Documentation = "https://frandorr.github.io/aereo-extract-satpy"
 
 [project.entry-points."aereo.plugins"]
-extract_satpy = "aereo.extract_satpy.core:SatpyExtractor"
+read_satpy = "aereo.extract_satpy.core:ReadSatpy"
 
 [tool.hatch]
 build.dev-mode-dirs = [ "../../components", "../../bases", "../../development", "." ]

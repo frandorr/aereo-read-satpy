@@ -22,7 +22,9 @@ classifiers = [
 authors = [{ name = "Fran Dorr" }]
 dependencies = [
     "aereo",
+    "filelock>=3.29.0",
     "geopandas>=1.1.2",
+    "odc-geo>=0.5.1",
     "pandas>=3.0.1",
     "pyhdf>=0.11.6",
     "python-geotiepoints>=1.9.0",
@@ -36,6 +38,9 @@ Homepage = "https://github.com/frandorr/aereo-extract-satpy"
 Repository = "https://github.com/frandorr/aereo-extract-satpy"
 Issues = "https://github.com/frandorr/aereo-extract-satpy/issues"
 Documentation = "https://frandorr.github.io/aereo-extract-satpy"
+
+[project.entry-points."aereo.plugins"]
+read_satpy = "aereo.extract_satpy.core:ReadSatpy"
 
 [tool.uv]
 managed = true

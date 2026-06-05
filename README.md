@@ -18,57 +18,19 @@ Powered by the [Polylith architecture](https://davidvujic.github.io/python-polyl
 ## 📖 Usage Example
 
 ```python
-from datetime import datetime, timezone
-from pathlib import Path
-from shapely.geometry import box
-from aereo.client import AereoClient
-from aereo.interfaces import AereoProfile, GridConfig
+from aereo.extract_satpy import ReadSatpy
+from aereo.interfaces import ExtractionTask
 
-# Define an AOI over the Atlantic Ocean
-aoi = box(-60, 30, -50, 40)
-
-# 1. Create a profile that searches Earthdata and extracts with Satpy
-profile = AereoProfile(
-    name="viirs_i1_band",
-    resolution=375,
-    collections={"VNP02IMG": ["I01"]},
-    extract_params={
-        "reader": "viirs_l1b",
-        "calibration": "reflectance",
-        "resampling": "nearest",
-    },
-    plugin_hints={
-        "search": "search_earthaccess",
-        "extract": "extract_satpy",
-    },
+# Instantiate the Reader with desired parameters
+reader = ReadSatpy(
+    reader="viirs_l1b",
+    calibration="reflectance",
+    variables=["I01", "I02"],
 )
 
-# 2. Search for granules
-client = AereoClient()
-search_results = client.search(
-    profiles=[profile],
-    intersects=aoi,
-    start_datetime=datetime(2025, 6, 1, 0, 0, tzinfo=timezone.utc),
-    end_datetime=datetime(2025, 6, 2, 0, 0, tzinfo=timezone.utc),
-)
-
-# 3. Prepare extraction tasks
-output_dir = Path("./extracted/viirs")
-tasks = client.prepare_for_extraction(
-    search_results,
-    profiles=[profile],
-    uri=str(output_dir),
-    grid_config=GridConfig(target_grid_dist=10_000),
-    target_aoi=aoi,
-)
-
-# 4. Extract artifacts using the Satpy engine
-from aereo.backends import LocalProcessBackend
-backend = LocalProcessBackend(max_workers=2)
-artifacts = client.execute_tasks(tasks, backend=backend)
-
-print(f"Extracted {len(artifacts)} artifacts")
-print(artifacts[["product", "cell_id", "path"]].head())
+# Call it with an ExtractionTask
+ds = reader(task)  # task: ExtractionTask
+print(ds)
 ```
 
 ---
@@ -81,10 +43,9 @@ The plugin is split into four focused modules so each phase of the extraction pi
 
 | File | Responsibility |
 |------|----------------|
-| `core.py` | `SatpyExtractor` class and the thin `extract()` orchestrator that wires the other modules together. |
-| `config.py` | `SatpyConfig` frozen dataclass and `resolve_config()` — centralises all parameter resolution from `ExtractionTask` + `extract_params`. |
+| `core.py` | `ReadSatpy` Reader class — downloads assets, builds a satpy Scene, loads variables, and returns an `xarray.Dataset`. |
 | `io.py` | `download_assets()`, `extract_archives()`, and `cleanup_assets()` — handles downloads, ZIP → SEN3 expansion, and temp-file cleanup. |
-| `scene.py` | `build_scene()` ( Scene init + dataset validation), `process_cells()` (per-cell resample, stack, write, artifact creation), and `_crop_swath_to_cells()` — all satpy-specific work lives here. |
+| `scene.py` | `build_scene()` — Scene initialisation, variable validation, and dataset loading. |
 
 ### Workspace layout
 
