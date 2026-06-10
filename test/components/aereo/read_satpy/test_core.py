@@ -37,11 +37,9 @@ def test_read_satpy_default_fields() -> None:
 @patch("aereo.read_satpy.core.Scene")
 def test_call_returns_dataset(mock_scene_cls: MagicMock, mock_extract: MagicMock, mock_download: MagicMock) -> None:
     mock_scene = MagicMock()
-    mock_resampled = MagicMock()
-    mock_resampled.to_xarray_dataset.return_value = xr.Dataset(
+    mock_scene.to_xarray_dataset.return_value = xr.Dataset(
         {"I01": xr.DataArray(np.zeros((2, 2)), dims=("y", "x"))}
     )
-    mock_scene.resample.return_value = mock_resampled
     mock_scene_cls.return_value = mock_scene
 
     mock_download.return_value = ["/tmp/local_file.nc"]
@@ -65,7 +63,7 @@ def test_call_returns_dataset(mock_scene_cls: MagicMock, mock_extract: MagicMock
         modifiers="*",
         generate=True,
     )
-    mock_resampled.to_xarray_dataset.assert_called_once_with(datasets=None)
+    mock_scene.to_xarray_dataset.assert_called_once_with(datasets=None)
 
 
 @patch("aereo.read_satpy.core.download_task_assets")
