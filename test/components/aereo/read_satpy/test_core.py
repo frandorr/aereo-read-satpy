@@ -130,3 +130,55 @@ def test_call_raises_on_empty_datasets(
 
     with pytest.raises(ValueError, match="loaded zero datasets"):
         reader(task)
+
+
+@patch("aereo.read_satpy.core.download_task_assets")
+@patch("aereo.read_satpy.core.extract_archives")
+@patch("aereo.read_satpy.core.Scene")
+def test_call_crops_swath_to_patches(
+    mock_scene_cls: MagicMock, mock_extract: MagicMock, mock_download: MagicMock
+) -> None:
+    """Swath data are cropped to the union of patch bounds."""
+    from pyresample.geometry import SwathDefinition
+    from shapely.geometry import Polygon
+
+    # Build a 10×10 swath centred on 0° lon / 0° lat.
+    lons = np.linspace(-5, 5, 10)
+    lats = np.linspace(-5, 5, 10)
+    lon_grid, lat_grid = np.meshgrid(lons, lats)
+    swath = SwathDefinition(lons=lon_grid, lats=lat_grid)
+
+    mock_ds = MagicMock()
+    mock_ds.shape = (10, 10)
+    mock_ds.attrs = {"area": swath}
+    # Simulate a 2-D DataArray so ellipsis slicing works.
+    mock_ds.__getitem__ = lambda self, idx: MagicMock(
+        shape=(10, 10),
+        attrs={"area": swath},
+    )
+
+    mock_scene = MagicMock()
+    mock_scene.available_dataset_names.return_value = ["I01"]
+    mock_scene.__getitem__ = lambda _, key: mock_ds
+    mock_scene.keys.return_value = ["I01"]
+    mock_scene.values.return_value = [mock_ds]
+    mock_scene.to_xarray_dataset.return_value = xr.Dataset(
+        {"I01": xr.DataArray(np.zeros((10, 10)), dims=("y", "x"))}
+    )
+    mock_scene_cls.return_value = mock_scene
+
+    mock_download.return_value = ["/tmp/fake.h5"]
+    mock_extract.return_value = ["/tmp/fake.h5"]
+
+    # Task covers a tiny patch around (0, 0).
+    patch = MagicMock()
+    patch.cell_geometry = Polygon([(-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1)])
+    task = _make_task()
+    task.patches = [patch]  # type: ignore[misc]
+
+    reader = ReadSatpy(reader="viirs_l1b", wishlist=["I01"])
+    ds = reader(task)
+
+    assert isinstance(ds, xr.Dataset)
+    # The swath should have been cropped; verify the Scene was updated.
+    assert mock_scene.__setitem__.called

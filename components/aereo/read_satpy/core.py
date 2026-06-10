@@ -2,9 +2,12 @@ from __future__ import annotations
 
 from typing import Any
 
+import numpy as np
+import shapely.ops
 import xarray as xr
 from aereo.interfaces import ExtractionTask, Reader, infer_dataset_time_bounds
 from aereo.asset_downloader import download_task_assets, DownloaderCallable, extract_archives
+from pyresample.geometry import SwathDefinition
 from satpy.scene import Scene
 from structlog import get_logger
 
@@ -19,6 +22,11 @@ class ReadSatpy(Reader):
     :class:`~aereo.interfaces.AereoDataset` (``xarray.Dataset``) in the
     native CRS.  Resampling, reprojection, and file writing are handled
     by separate pipeline stages.
+
+    When the loaded data are on a ``SwathDefinition`` (e.g. VIIRS swath
+    data), the reader crops them to the bounding box of the task's
+    patches before returning the dataset.  Gridded scenes are left
+    untouched.
 
     Args:
         reader: Satpy reader to use (e.g. ``"olci_l1b"``).
@@ -108,7 +116,76 @@ class ReadSatpy(Reader):
                 f"({self.wishlist}) are supported by this data product."
             )
 
+        # Crop swath data to the task's patch bounds before converting to
+        # dataset.  This avoids loading the entire global swath into memory.
+        self._crop_swath_to_cells(scn, task)
+
         ds = scn.to_xarray_dataset(datasets=self.output_datasets)
 
         ds = infer_dataset_time_bounds(ds)
         return ds
+
+    def _crop_swath_to_cells(self, scn: Scene, task: ExtractionTask) -> None:
+        """Crop all loaded datasets to the bounding box of the task's patches.
+
+        Only applies when datasets are on a ``SwathDefinition``. Gridded
+        scenes (``AreaDefinition``) are left untouched. The crop is
+        performed once per task, before converting to an ``xr.Dataset``.
+        """
+        variables = scn.available_dataset_names()
+        if not variables:
+            return
+
+        sample_ds = scn[variables[0]]
+        area = sample_ds.attrs.get("area")
+        if not isinstance(area, SwathDefinition):
+            return
+
+        # Collect WGS84 extents from all patches.
+        extents = []
+        for patch in task.patches:
+            geom = patch.cell_geometry
+            if geom is not None:
+                extents.append(geom)
+
+        if not extents:
+            return
+
+        union = shapely.ops.unary_union(extents)
+        bounds = union.bounds  # (min_lon, min_lat, max_lon, max_lat)
+
+        if bounds[0] > bounds[2]:
+            logger.warning("swath_crop_antimeridian_skip", bounds=bounds)
+            return
+
+        swath = area
+        lats = swath.lats
+        lons = swath.lons
+
+        row_mask = (lats >= bounds[1]) & (lats <= bounds[3])
+        col_mask = (lons >= bounds[0]) & (lons <= bounds[2])
+
+        rows = np.where(np.asarray(row_mask.any(axis=1)))[0]
+        cols = np.where(np.asarray(col_mask.any(axis=0)))[0]
+
+        if rows.size == 0 or cols.size == 0:
+            logger.warning("swath_crop_no_overlap", bounds=bounds)
+            return
+
+        row_slice = slice(int(rows[0]), int(rows[-1]) + 1)
+        col_slice = slice(int(cols[0]), int(cols[-1]) + 1)
+
+        cropped_lons = lons[row_slice, col_slice]
+        cropped_lats = lats[row_slice, col_slice]
+        cropped_swath = SwathDefinition(lons=cropped_lons, lats=cropped_lats)
+
+        # Iterate over loaded datasets only.
+        for ds_id, ds in zip(scn.keys(), scn.values()):
+            if ds.shape[-2:] != lons.shape:
+                continue
+            # Use ellipsis so the slice targets the trailing (y, x)
+            # dimensions regardless of whether the array is 2-D or has
+            # leading dims.
+            cropped_ds = ds[..., row_slice, col_slice]
+            cropped_ds.attrs["area"] = cropped_swath
+            scn[ds_id] = cropped_ds
