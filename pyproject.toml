@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "aereo-extract-satpy-workspace"
+name = "aereo-read-satpy-workspace"
 version = "1.2.0"
 description = "aereo plugin for Satpy-based data extraction"
 readme = "README.md"
@@ -24,23 +24,24 @@ dependencies = [
     "aereo",
     "filelock>=3.29.0",
     "geopandas>=1.1.2",
+    "netcdf4>=1.7.0",
     "odc-geo>=0.5.1",
     "pandas>=3.0.1",
     "pyhdf>=0.11.6",
     "python-geotiepoints>=1.9.0",
-    "rioxarray>=0.22.0",
     "satpy>=0.60.0",
     "structlog>=25.5.0",
+    "xarray>=2026.4.0",
 ]
 
 [project.urls]
-Homepage = "https://github.com/frandorr/aereo-extract-satpy"
-Repository = "https://github.com/frandorr/aereo-extract-satpy"
-Issues = "https://github.com/frandorr/aereo-extract-satpy/issues"
-Documentation = "https://frandorr.github.io/aereo-extract-satpy"
+Homepage = "https://github.com/frandorr/aereo-read-satpy"
+Repository = "https://github.com/frandorr/aereo-read-satpy"
+Issues = "https://github.com/frandorr/aereo-read-satpy/issues"
+Documentation = "https://frandorr.github.io/aereo-read-satpy"
 
 [project.entry-points."aereo.plugins"]
-read_satpy = "aereo.extract_satpy.core:ReadSatpy"
+read_satpy = "aereo.read_satpy.core:ReadSatpy"
 
 [tool.uv]
 managed = true
