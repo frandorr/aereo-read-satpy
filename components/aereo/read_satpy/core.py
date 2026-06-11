@@ -194,9 +194,10 @@ class ReadSatpy(Reader):
         else:
             cropped_area = area[row_slice, col_slice]
 
-        # Iterate over loaded datasets only, using Scene.items() so keys and
-        # values are guaranteed to match.
-        for ds_id, ds in scn.items():
+        # Iterate over loaded datasets only. Scene does not have .items(),
+        # so we index by each loaded key to guarantee keys and values match.
+        for ds_id in variables:
+            ds = scn[ds_id]
             if ds.shape[-2:] != lons.shape:
                 continue
             # Use ellipsis so the slice targets the trailing (y, x)
