@@ -161,7 +161,7 @@ def test_call_crops_swath_to_patches(
     mock_scene.available_dataset_names.return_value = ["I01"]
     mock_scene.__getitem__ = lambda _, key: mock_ds
     mock_scene.keys.return_value = ["I01"]
-    mock_scene.values.return_value = [mock_ds]
+    mock_scene.items.return_value = [("I01", mock_ds)]
     mock_scene.to_xarray_dataset.return_value = xr.Dataset(
         {"I01": xr.DataArray(np.zeros((10, 10)), dims=("y", "x"))}
     )

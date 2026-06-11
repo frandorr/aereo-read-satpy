@@ -7,7 +7,7 @@ import shapely.ops
 import xarray as xr
 from aereo.interfaces import ExtractionTask, Reader, infer_dataset_time_bounds
 from aereo.asset_downloader import download_task_assets, DownloaderCallable, extract_archives
-from pyresample.geometry import SwathDefinition
+from pyresample.geometry import AreaDefinition, SwathDefinition
 from satpy.scene import Scene
 from structlog import get_logger
 
@@ -116,29 +116,35 @@ class ReadSatpy(Reader):
                 f"({self.wishlist}) are supported by this data product."
             )
 
-        # Crop swath data to the task's patch bounds before converting to
+        # Crop data to the task's patch bounds before converting to
         # dataset.  This avoids loading the entire global swath into memory.
-        self._crop_swath_to_cells(scn, task)
+        self._crop_to_cells(scn, task)
 
         ds = scn.to_xarray_dataset(datasets=self.output_datasets)
 
         ds = infer_dataset_time_bounds(ds)
         return ds
 
-    def _crop_swath_to_cells(self, scn: Scene, task: ExtractionTask) -> None:
+    def _crop_to_cells(self, scn: Scene, task: ExtractionTask) -> None:
         """Crop all loaded datasets to the bounding box of the task's patches.
 
-        Only applies when datasets are on a ``SwathDefinition``. Gridded
-        scenes (``AreaDefinition``) are left untouched. The crop is
-        performed once per task, before converting to an ``xr.Dataset``.
+        Applies to both ``SwathDefinition`` and ``AreaDefinition``
+        geometries.  The crop is performed once per task, before
+        converting to an ``xr.Dataset``.
+
+        Returns:
+            None. The scene is modified in-place.
         """
-        variables = scn.available_dataset_names()
+        # Use only datasets that Satpy actually loaded, not every dataset
+        # known to the reader. available_dataset_names() returns the latter
+        # and may include bands (e.g. I01) that were not requested.
+        variables = list(scn.keys())
         if not variables:
             return
 
         sample_ds = scn[variables[0]]
         area = sample_ds.attrs.get("area")
-        if not isinstance(area, SwathDefinition):
+        if not isinstance(area, (SwathDefinition, AreaDefinition)):
             return
 
         # Collect WGS84 extents from all patches.
@@ -155,12 +161,15 @@ class ReadSatpy(Reader):
         bounds = union.bounds  # (min_lon, min_lat, max_lon, max_lat)
 
         if bounds[0] > bounds[2]:
-            logger.warning("swath_crop_antimeridian_skip", bounds=bounds)
+            logger.warning("crop_antimeridian_skip", bounds=bounds)
             return
 
-        swath = area
-        lats = swath.lats
-        lons = swath.lons
+        # Obtain lat/lon arrays for mask computation.
+        if isinstance(area, SwathDefinition):
+            lats = area.lats
+            lons = area.lons
+        else:
+            lons, lats = area.get_lonlats()
 
         row_mask = (lats >= bounds[1]) & (lats <= bounds[3])
         col_mask = (lons >= bounds[0]) & (lons <= bounds[2])
@@ -169,23 +178,32 @@ class ReadSatpy(Reader):
         cols = np.where(np.asarray(col_mask.any(axis=0)))[0]
 
         if rows.size == 0 or cols.size == 0:
-            logger.warning("swath_crop_no_overlap", bounds=bounds)
+            logger.warning("crop_no_overlap", bounds=bounds)
             return
 
         row_slice = slice(int(rows[0]), int(rows[-1]) + 1)
         col_slice = slice(int(cols[0]), int(cols[-1]) + 1)
 
-        cropped_lons = lons[row_slice, col_slice]
-        cropped_lats = lats[row_slice, col_slice]
-        cropped_swath = SwathDefinition(lons=cropped_lons, lats=cropped_lats)
+        # Build the cropped area definition.
+        if isinstance(area, SwathDefinition):
+            cropped_lons = lons[row_slice, col_slice]
+            cropped_lats = lats[row_slice, col_slice]
+            cropped_area: SwathDefinition | AreaDefinition = SwathDefinition(
+                lons=cropped_lons, lats=cropped_lats
+            )
+        else:
+            cropped_area = area[row_slice, col_slice]
 
-        # Iterate over loaded datasets only.
-        for ds_id, ds in zip(scn.keys(), scn.values()):
+        # Iterate over loaded datasets only, using Scene.items() so keys and
+        # values are guaranteed to match.
+        for ds_id, ds in scn.items():
             if ds.shape[-2:] != lons.shape:
                 continue
             # Use ellipsis so the slice targets the trailing (y, x)
             # dimensions regardless of whether the array is 2-D or has
             # leading dims.
             cropped_ds = ds[..., row_slice, col_slice]
-            cropped_ds.attrs["area"] = cropped_swath
+            cropped_ds.attrs["area"] = cropped_area
             scn[ds_id] = cropped_ds
+
+        
