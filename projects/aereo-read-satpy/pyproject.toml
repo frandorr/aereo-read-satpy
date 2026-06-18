@@ -1,0 +1,52 @@
+[build-system]
+requires = ["hatchling", "hatch-polylith-bricks"]
+build-backend = "hatchling.build"
+
+[project]
+name = "aereo-read-satpy"
+version = "1.0.0"
+description = "Polylith project for the read-satpy plugin"
+readme = "README.md"
+license = "Apache-2.0"
+keywords = ["satellite", "remote-sensing", "earth-observation", "aereo", "plugin"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Atmospheric Science",
+]
+authors = [{ name = "frandorr" }]
+
+requires-python = ">=3.12"
+
+dependencies = [
+    "aereo",
+    "filelock>=3.29.0",
+    "odc-geo>=0.5.1",
+    "pyresample>=1.35.0",
+    "rioxarray>=0.22.0",
+    "satpy>=0.60.0",
+    "structlog>=25.5.0",
+    "netcdf4>=1.7.0",
+    "xarray>=2026.4.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/frandorr/aereo-read-satpy"
+Issues = "https://github.com/frandorr/aereo-read-satpy/issues"
+Repository = "https://github.com/frandorr/aereo-read-satpy"
+Documentation = "https://frandorr.github.io/aereo-read-satpy"
+
+[project.entry-points."aereo.plugins"]
+read_satpy = "aereo.read_satpy.core:ReadSatpy"
+
+[tool.hatch]
+build.dev-mode-dirs = [ "../../components", "../../bases", "../../development", "." ]
+build.hooks.polylith-bricks = {}
+build.targets.wheel.packages = ["aereo"]
+
+[tool.polylith]
+bricks."../../components/aereo/read_satpy" = "aereo/read_satpy"
