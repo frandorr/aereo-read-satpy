@@ -56,7 +56,7 @@ def main() -> None:
             name="goes_band",
             resolution=2000,
             collections={"ABI-L1b-RadF": [BAND]},
-            plugin_hints={"search": "search_aws_goes", "extract": "extract_satpy"},
+            plugin_hints={"search": "search_aws_goes", "extract": "read_satpy"},
             search_params={"satellite": "GOES-19"},
             extract_params={
                 "reader": "abi_l1b",

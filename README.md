@@ -1,6 +1,6 @@
-# 🚀 aereo-extract-satpy
+# 🚀 aereo-read-satpy
 
-The `aereo-extract-satpy` plugin is an extraction component for the `aereo` ecosystem. It leverages the powerful `satpy` library to process, resample, and composite satellite data from various sources into consistent grid cells.
+The `aereo-read-satpy` plugin is an extraction component for the `aereo` ecosystem. It leverages the powerful `satpy` library to process, resample, and composite satellite data from various sources into consistent grid cells.
 
 Powered by the [Polylith architecture](https://davidvujic.github.io/python-polylith-docs/setup/) and `uv`, this plugin simplifies the processing of diverse Earth Observation formats.
 
@@ -18,7 +18,7 @@ Powered by the [Polylith architecture](https://davidvujic.github.io/python-polyl
 ## 📖 Usage Example
 
 ```python
-from aereo.extract_satpy import ReadSatpy
+from aereo.read_satpy import ReadSatpy
 from aereo.interfaces import ExtractionTask
 
 # Instantiate the Reader with desired parameters
@@ -39,20 +39,18 @@ print(ds)
 
 ### Source files
 
-The plugin is split into four focused modules so each phase of the extraction pipeline is easy to find and test:
+The plugin code is contained in:
 
 | File | Responsibility |
 |------|----------------|
 | `core.py` | `ReadSatpy` Reader class — downloads assets, builds a satpy Scene, loads variables, and returns an `xarray.Dataset`. |
-| `io.py` | `download_assets()`, `extract_archives()`, and `cleanup_assets()` — handles downloads, ZIP → SEN3 expansion, and temp-file cleanup. |
-| `scene.py` | `build_scene()` — Scene initialisation, variable validation, and dataset loading. |
 
 ### Workspace layout
 
 This repository follows the **Polylith** workspace structure:
 
-*   **Components**: Core logic is located in `components/aereo/extract_satpy/`.
-*   **Projects**: The deployable PyPI package is defined in `projects/aereo-extract-satpy/`.
+*   **Components**: Core logic is located in `components/aereo/read_satpy/`.
+*   **Projects**: The deployable PyPI package is defined in `projects/aereo-read-satpy/`.
 *   **Tests**: Unit and integration tests in `test/`.
 
 ---
@@ -89,7 +87,7 @@ This plugin uses [Conventional Commits](https://www.conventionalcommits.org/) an
 1.  Commit changes with prefixes like `feat:`, `fix:`, or `chore:`.
 2.  Run the release script:
     ```bash
-    python3 .agents/scripts/release.py aereo-extract-satpy
+    python3 .agents/scripts/release.py aereo-read-satpy
     ```
 
 The CI/CD pipeline in `.github/workflows/release.yml` will automatically build and publish the package to PyPI upon new tag creation.

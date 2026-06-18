@@ -1,5 +1,5 @@
 """
-Basic extraction example for aereo-extract-satpy.
+Basic extraction example for aereo-read-satpy.
 
 Runs the full AER pipeline:
 1. Search Earthdata for VIIRS VNP02IMG granules over the Atlantic.
@@ -41,7 +41,7 @@ def main():
         },
         plugin_hints={
             "search": "search_earthaccess",
-            "extract": "extract_satpy",
+            "extract": "read_satpy",
         },
     )
 

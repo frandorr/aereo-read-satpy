@@ -1,4 +1,4 @@
-# Contributing to aereo-extract-satpy
+# Contributing to aereo-read-satpy
 
 Thank you for your interest in contributing!
 
@@ -16,8 +16,8 @@ Please refer to the [AER core CONTRIBUTING.md](https://github.com/<org>/aer/blob
 ### Setup
 
 ```bash
-git clone https://github.com/<org>/aereo-extract-satpy.git
-cd aereo-extract-satpy
+git clone https://github.com/<org>/aereo-read-satpy.git
+cd aereo-read-satpy
 uv sync --all-extras
 ```
 
@@ -32,6 +32,6 @@ This plugin depends on [Satpy](https://satpy.readthedocs.io/) and the `aer` core
 
 ### Plugin Structure
 
-- `components/aereo/extract_satpy/` — plugin implementation
-- `projects/aereo-extract-satpy/` — publishable package metadata
-- `test/components/aereo/extract_satpy/` — unit tests
+- `components/aereo/read_satpy/` — plugin implementation
+- `projects/aereo-read-satpy/` — publishable package metadata
+- `test/components/aereo/read_satpy/` — unit tests
