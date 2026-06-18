@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 import xarray as xr
+from pyresample.geometry import AreaDefinition
 
 from aereo.read_satpy.core import ReadSatpy
 from aereo.interfaces import ExtractionTask
@@ -181,3 +182,62 @@ def test_call_crops_swath_to_patches(
     assert isinstance(ds, xr.Dataset)
     # The swath should have been cropped; verify the Scene was updated.
     assert mock_scene.__setitem__.called
+
+
+@patch("aereo.read_satpy.core.download_task_assets")
+@patch("aereo.read_satpy.core.extract_archives")
+@patch("aereo.read_satpy.core.Scene")
+@patch.object(AreaDefinition, "get_lonlats")
+def test_call_crops_area_definition_without_full_lonlats(
+    mock_get_lonlats: MagicMock,
+    mock_scene_cls: MagicMock,
+    mock_extract: MagicMock,
+    mock_download: MagicMock,
+) -> None:
+    """AreaDefinition data are cropped without calling get_lonlats()."""
+    from shapely.geometry import Polygon
+
+    # 100×100 plate-carree area centered on 0° lon / 0° lat.
+    area = AreaDefinition(
+        area_id="test",
+        description="test",
+        proj_id="test",
+        projection="epsg:4326",
+        width=100,
+        height=100,
+        area_extent=(-10, -10, 10, 10),
+    )
+
+    mock_ds = MagicMock()
+    mock_ds.shape = (100, 100)
+    mock_ds.attrs = {"area": area}
+    mock_ds.__getitem__ = lambda self, idx: MagicMock(
+        shape=(100, 100),
+        attrs={"area": area},
+    )
+
+    mock_scene = MagicMock()
+    mock_scene.available_dataset_names.return_value = ["C01"]
+    mock_scene.__getitem__ = lambda _, key: mock_ds
+    mock_scene.keys.return_value = ["C01"]
+    mock_scene.to_xarray_dataset.return_value = xr.Dataset(
+        {"C01": xr.DataArray(np.zeros((100, 100)), dims=("y", "x"))}
+    )
+    mock_scene_cls.return_value = mock_scene
+
+    mock_download.return_value = ["/tmp/fake.nc"]
+    mock_extract.return_value = ["/tmp/fake.nc"]
+
+    # Task covers a tiny patch around (0, 0).
+    patch = MagicMock()
+    patch.cell_geometry = Polygon([(-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1)])
+    task = _make_task()
+    task.patches = [patch]  # type: ignore[misc]
+
+    reader = ReadSatpy(reader="abi_l1b", wishlist=["C01"])
+    ds = reader(task)
+
+    assert isinstance(ds, xr.Dataset)
+    assert mock_scene.__setitem__.called
+    # Full-disk get_lonlats() must not be called; cropping uses index lookup.
+    mock_get_lonlats.assert_not_called()

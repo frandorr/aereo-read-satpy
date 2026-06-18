@@ -24,9 +24,10 @@ class ReadSatpy(Reader):
     by separate pipeline stages.
 
     When the loaded data are on a ``SwathDefinition`` (e.g. VIIRS swath
-    data), the reader crops them to the bounding box of the task's
-    patches before returning the dataset.  Gridded scenes are left
-    untouched.
+    data) or a high-resolution ``AreaDefinition`` (e.g. GOES ABI full
+    disk), the reader crops them to the bounding box of the task's
+    patches before returning the dataset.  This avoids loading or
+    resampling the entire scene when only a small patch is needed.
 
     Args:
         reader: Satpy reader to use (e.g. ``"olci_l1b"``).
@@ -164,41 +165,41 @@ class ReadSatpy(Reader):
             logger.warning("crop_antimeridian_skip", bounds=bounds)
             return
 
-        # Obtain lat/lon arrays for mask computation.
+        # Build the cropped area definition.
         if isinstance(area, SwathDefinition):
             lats = area.lats
             lons = area.lons
-        else:
-            lons, lats = area.get_lonlats()
+            row_mask = (lats >= bounds[1]) & (lats <= bounds[3])
+            col_mask = (lons >= bounds[0]) & (lons <= bounds[2])
 
-        row_mask = (lats >= bounds[1]) & (lats <= bounds[3])
-        col_mask = (lons >= bounds[0]) & (lons <= bounds[2])
+            rows = np.where(np.asarray(row_mask.any(axis=1)))[0]
+            cols = np.where(np.asarray(col_mask.any(axis=0)))[0]
 
-        rows = np.where(np.asarray(row_mask.any(axis=1)))[0]
-        cols = np.where(np.asarray(col_mask.any(axis=0)))[0]
+            if rows.size == 0 or cols.size == 0:
+                logger.warning("crop_no_overlap", bounds=bounds)
+                return
 
-        if rows.size == 0 or cols.size == 0:
-            logger.warning("crop_no_overlap", bounds=bounds)
-            return
+            row_slice = slice(int(rows[0]), int(rows[-1]) + 1)
+            col_slice = slice(int(cols[0]), int(cols[-1]) + 1)
 
-        row_slice = slice(int(rows[0]), int(rows[-1]) + 1)
-        col_slice = slice(int(cols[0]), int(cols[-1]) + 1)
-
-        # Build the cropped area definition.
-        if isinstance(area, SwathDefinition):
             cropped_lons = lons[row_slice, col_slice]
             cropped_lats = lats[row_slice, col_slice]
             cropped_area: SwathDefinition | AreaDefinition = SwathDefinition(
                 lons=cropped_lons, lats=cropped_lats
             )
         else:
+            crop_result = self._crop_indices_for_area_definition(area, bounds)
+            if crop_result is None:
+                logger.warning("crop_no_overlap", bounds=bounds)
+                return
+            row_slice, col_slice = crop_result
             cropped_area = area[row_slice, col_slice]
 
         # Iterate over loaded datasets only. Scene does not have .items(),
         # so we index by each loaded key to guarantee keys and values match.
         for ds_id in variables:
             ds = scn[ds_id]
-            if ds.shape[-2:] != lons.shape:
+            if ds.shape[-2:] != area.shape:
                 continue
             # Use ellipsis so the slice targets the trailing (y, x)
             # dimensions regardless of whether the array is 2-D or has
@@ -206,5 +207,56 @@ class ReadSatpy(Reader):
             cropped_ds = ds[..., row_slice, col_slice]
             cropped_ds.attrs["area"] = cropped_area
             scn[ds_id] = cropped_ds
+
+    def _crop_indices_for_area_definition(
+        self, area: AreaDefinition, bounds: tuple[float, float, float, float]
+    ) -> tuple[slice, slice] | None:
+        """Return row/column slices that cover *bounds* inside *area*.
+
+        Unlike the SwathDefinition path, this avoids calling
+        ``area.get_lonlats()`` on the full grid, which can allocate many
+        gigabytes for high-resolution geostationary full-disk scenes.
+        Instead, it samples the WGS84 bounding box and converts lon/lat
+        points to array indices using the area's projection.
+
+        Args:
+            area: The gridded area definition to crop.
+            bounds: ``(min_lon, min_lat, max_lon, max_lat)`` of the patch
+                union.
+
+        Returns:
+            A ``(row_slice, col_slice)`` tuple, or ``None`` if none of the
+            sampled points project into the area.
+        """
+        min_lon, min_lat, max_lon, max_lat = bounds
+
+        # Sample the bounding box with a small grid.  This handles patches
+        # whose corners fall outside the visible disk (e.g. geostationary
+        # edges) as long as some interior points are visible.
+        lons = np.linspace(min_lon, max_lon, 5)
+        lats = np.linspace(min_lat, max_lat, 5)
+        lon_grid, lat_grid = np.meshgrid(lons, lats)
+
+        # get_array_indices_from_lonlat returns (cols, rows).
+        cols, rows = area.get_array_indices_from_lonlat(
+            lon_grid.ravel(), lat_grid.ravel()
+        )
+
+        valid_cols = np.ma.compressed(cols)
+        valid_rows = np.ma.compressed(rows)
+
+        if valid_cols.size == 0 or valid_rows.size == 0:
+            return None
+
+        # Add a modest margin so the patch is fully contained.  Use at
+        # least 10 pixels or 2% of the smaller dimension.
+        margin = max(10, int(min(area.shape) * 0.02))
+
+        c0 = max(0, int(valid_cols.min()) - margin)
+        c1 = min(area.shape[1] - 1, int(valid_cols.max()) + margin)
+        r0 = max(0, int(valid_rows.min()) - margin)
+        r1 = min(area.shape[0] - 1, int(valid_rows.max()) + margin)
+
+        return slice(r0, r1 + 1), slice(c0, c1 + 1)
 
         
