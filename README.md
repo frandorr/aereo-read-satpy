@@ -18,19 +18,23 @@ Powered by the [Polylith architecture](https://davidvujic.github.io/python-polyl
 ## 📖 Usage Example
 
 ```python
-from aereo.read_satpy import ReadSatpy
+from aereo.read_satpy import read_satpy
 from aereo.interfaces import ExtractionTask
 
-# Instantiate the Reader with desired parameters
-reader = ReadSatpy(
-    reader="viirs_l1b",
-    calibration="reflectance",
-    variables=["I01", "I02"],
-)
-
 # Call it with an ExtractionTask
-ds = reader(task)  # task: ExtractionTask
+ds = read_satpy(task, reader="viirs_l1b", calibration="reflectance", wishlist=["I01", "I02"])
 print(ds)
+```
+
+Hydra configuration:
+
+```yaml
+read:
+  _target_: aereo.read_satpy.core:read_satpy
+  _partial_: true
+  reader: viirs_l1b
+  calibration: reflectance
+  wishlist: ["I01", "I02"]
 ```
 
 ---
@@ -43,7 +47,7 @@ The plugin code is contained in:
 
 | File | Responsibility |
 |------|----------------|
-| `core.py` | `ReadSatpy` Reader class — downloads assets, builds a satpy Scene, loads variables, and returns an `xarray.Dataset`. |
+| `core.py` | `read_satpy` Reader function — downloads assets, builds a satpy Scene, loads variables, and returns an `xarray.Dataset`. |
 
 ### Workspace layout
 

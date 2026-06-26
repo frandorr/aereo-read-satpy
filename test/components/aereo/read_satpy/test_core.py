@@ -1,4 +1,4 @@
-"""Tests for the ReadSatpy Reader plugin."""
+"""Tests for the read_satpy Reader plugin."""
 
 from __future__ import annotations
 
@@ -7,30 +7,15 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 import xarray as xr
-from pyresample.geometry import AreaDefinition
-
-from aereo.read_satpy.core import ReadSatpy
 from aereo.interfaces import ExtractionTask
+from aereo.read_satpy.core import read_satpy
+from aereo.registry import AereoRegistry
+from pyresample.geometry import AreaDefinition
 
 
 def _make_task() -> ExtractionTask:
     task = MagicMock(spec=ExtractionTask)
     return task
-
-
-def test_read_satpy_is_reader_subclass() -> None:
-    from aereo.interfaces import Reader
-
-    assert issubclass(ReadSatpy, Reader)
-
-
-def test_read_satpy_default_fields() -> None:
-    reader = ReadSatpy()
-    assert reader.reader is None
-    assert reader.calibration == "*"
-    assert reader.wishlist is None
-    assert reader.downloader is None
-    assert reader.download_workers == 1
 
 
 @patch("aereo.read_satpy.core.download_task_assets")
@@ -47,8 +32,7 @@ def test_call_returns_dataset(mock_scene_cls: MagicMock, mock_extract: MagicMock
     mock_extract.return_value = ["/tmp/local_file.nc"]
 
     task = _make_task()
-    reader = ReadSatpy(wishlist=["I01"], reader="viirs_l1b")
-    ds = reader(task)
+    ds = read_satpy(task, wishlist=["I01"], reader="viirs_l1b")
 
     assert isinstance(ds, xr.Dataset)
     assert "I01" in ds.data_vars
@@ -79,8 +63,7 @@ def test_call_forwards_download_workers(mock_scene_cls: MagicMock, mock_extract:
     mock_extract.return_value = []
 
     task = _make_task()
-    reader = ReadSatpy(download_workers=4)
-    reader(task)
+    read_satpy(task, download_workers=4)
 
     call_kwargs = mock_download.call_args.kwargs
     assert call_kwargs["download_workers"] == 4
@@ -106,10 +89,9 @@ def test_call_raises_on_missing_reader_dependency(
     mock_extract.return_value = ["/tmp/fake.h5"]
 
     task = _make_task()
-    reader = ReadSatpy(reader="viirs_l1b")
 
     with pytest.raises(RuntimeError, match="requires netCDF4"):
-        reader(task)
+        read_satpy(task, reader="viirs_l1b")
 
 
 @patch("aereo.read_satpy.core.download_task_assets")
@@ -127,10 +109,9 @@ def test_call_raises_on_empty_datasets(
     mock_extract.return_value = ["/tmp/fake.h5"]
 
     task = _make_task()
-    reader = ReadSatpy(reader="viirs_l1b", calibration="counts", wishlist=["I04"])
 
     with pytest.raises(ValueError, match="loaded zero datasets"):
-        reader(task)
+        read_satpy(task, reader="viirs_l1b", calibration="counts", wishlist=["I04"])
 
 
 @patch("aereo.read_satpy.core.download_task_assets")
@@ -176,8 +157,7 @@ def test_call_crops_swath_to_patches(
     task = _make_task()
     task.patches = [patch]  # type: ignore[misc]
 
-    reader = ReadSatpy(reader="viirs_l1b", wishlist=["I01"])
-    ds = reader(task)
+    ds = read_satpy(task, reader="viirs_l1b", wishlist=["I01"])
 
     assert isinstance(ds, xr.Dataset)
     # The swath should have been cropped; verify the Scene was updated.
@@ -234,10 +214,16 @@ def test_call_crops_area_definition_without_full_lonlats(
     task = _make_task()
     task.patches = [patch]  # type: ignore[misc]
 
-    reader = ReadSatpy(reader="abi_l1b", wishlist=["C01"])
-    ds = reader(task)
+    ds = read_satpy(task, reader="abi_l1b", wishlist=["C01"])
 
     assert isinstance(ds, xr.Dataset)
     assert mock_scene.__setitem__.called
     # Full-disk get_lonlats() must not be called; cropping uses index lookup.
     mock_get_lonlats.assert_not_called()
+
+
+def test_read_satpy_entry_point_resolves() -> None:
+    registry = AereoRegistry()
+    assert registry.has("reader", "read_satpy")
+    plugin = registry.get("reader", "read_satpy")
+    assert callable(plugin)

@@ -41,7 +41,7 @@ Repository = "https://github.com/frandorr/aereo-read-satpy"
 Documentation = "https://frandorr.github.io/aereo-read-satpy"
 
 [project.entry-points."aereo.plugins"]
-read_satpy = "aereo.read_satpy.core:ReadSatpy"
+read_satpy = "aereo.read_satpy.core:read_satpy"
 
 [tool.hatch]
 build.dev-mode-dirs = [ "../../components", "../../bases", "../../development", "." ]
