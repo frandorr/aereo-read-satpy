@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
-import shapely.ops
 import xarray as xr
 from aereo.asset_downloader import DownloaderCallable, download_task_assets, extract_archives
 from aereo.interfaces import ExtractionTask, infer_dataset_time_bounds
@@ -46,9 +45,7 @@ def _crop_indices_for_area_definition(
     lon_grid, lat_grid = np.meshgrid(lons, lats)
 
     # get_array_indices_from_lonlat returns (cols, rows).
-    cols, rows = area.get_array_indices_from_lonlat(
-        lon_grid.ravel(), lat_grid.ravel()
-    )
+    cols, rows = area.get_array_indices_from_lonlat(lon_grid.ravel(), lat_grid.ravel())
 
     valid_cols = np.ma.compressed(cols)
     valid_rows = np.ma.compressed(rows)
@@ -69,7 +66,7 @@ def _crop_indices_for_area_definition(
 
 
 def _crop_to_cells(scn: Scene, task: ExtractionTask) -> None:
-    """Crop all loaded datasets to the bounding box of the task's patches.
+    """Crop all loaded datasets to the task's AOI bounding box.
 
     Applies to both ``SwathDefinition`` and ``AreaDefinition``
     geometries.  The crop is performed once per task, before
@@ -78,6 +75,10 @@ def _crop_to_cells(scn: Scene, task: ExtractionTask) -> None:
     Returns:
         None. The scene is modified in-place.
     """
+    bounds = task.bbox
+    if bounds is None:
+        return
+
     # Use only datasets that Satpy actually loaded, not every dataset
     # known to the reader. available_dataset_names() returns the latter
     # and may include bands (e.g. I01) that were not requested.
@@ -89,19 +90,6 @@ def _crop_to_cells(scn: Scene, task: ExtractionTask) -> None:
     area = sample_ds.attrs.get("area")
     if not isinstance(area, (SwathDefinition, AreaDefinition)):
         return
-
-    # Collect WGS84 extents from all patches.
-    extents = []
-    for patch in task.patches:
-        geom = patch.cell_geometry
-        if geom is not None:
-            extents.append(geom)
-
-    if not extents:
-        return
-
-    union = shapely.ops.unary_union(extents)
-    bounds = union.bounds  # (min_lon, min_lat, max_lon, max_lat)
 
     if bounds[0] > bounds[2]:
         logger.warning("crop_antimeridian_skip", bounds=bounds)
@@ -126,9 +114,7 @@ def _crop_to_cells(scn: Scene, task: ExtractionTask) -> None:
 
         cropped_lons = lons[row_slice, col_slice]
         cropped_lats = lats[row_slice, col_slice]
-        cropped_area: SwathDefinition | AreaDefinition = SwathDefinition(
-            lons=cropped_lons, lats=cropped_lats
-        )
+        cropped_area: SwathDefinition | AreaDefinition = SwathDefinition(lons=cropped_lons, lats=cropped_lats)
     else:
         crop_result = _crop_indices_for_area_definition(area, bounds)
         if crop_result is None:
@@ -140,7 +126,7 @@ def _crop_to_cells(scn: Scene, task: ExtractionTask) -> None:
     # Iterate over loaded datasets only. Scene does not have .items(),
     # so we index by each loaded key to guarantee keys and values match.
     for ds_id in variables:
-        ds = scn[ds_id]
+        ds = cast(xr.DataArray, scn[ds_id])
         if ds.shape[-2:] != area.shape:
             continue
         # Use ellipsis so the slice targets the trailing (y, x)
@@ -238,7 +224,7 @@ def read_satpy(
             f"({wishlist}) are supported by this data product."
         )
 
-    # Crop data to the task's patch bounds before converting to
+    # Crop data to the task's AOI bounds before converting to
     # dataset.  This avoids loading or resampling the entire scene
     # when only a small patch is needed.
     _crop_to_cells(scn, task)
