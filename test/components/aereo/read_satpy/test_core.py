@@ -117,10 +117,10 @@ def test_call_raises_on_empty_datasets(
 @patch("aereo.read_satpy.core.download_task_assets")
 @patch("aereo.read_satpy.core.extract_archives")
 @patch("aereo.read_satpy.core.Scene")
-def test_call_crops_swath_to_patches(
+def test_call_crops_swath_to_bbox(
     mock_scene_cls: MagicMock, mock_extract: MagicMock, mock_download: MagicMock
 ) -> None:
-    """Swath data are cropped to the union of patch bounds."""
+    """Swath data are cropped to the task AOI bounding box."""
     from pyresample.geometry import SwathDefinition
     from shapely.geometry import Polygon
 
@@ -151,11 +151,10 @@ def test_call_crops_swath_to_patches(
     mock_download.return_value = ["/tmp/fake.h5"]
     mock_extract.return_value = ["/tmp/fake.h5"]
 
-    # Task covers a tiny patch around (0, 0).
-    patch = MagicMock()
-    patch.cell_geometry = Polygon([(-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1)])
+    # Task covers a tiny AOI around (0, 0).
+    aoi = Polygon([(-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1)])
     task = _make_task()
-    task.patches = [patch]  # type: ignore[misc]
+    task.bbox = aoi.bounds  # type: ignore[misc]
 
     ds = read_satpy(task, reader="viirs_l1b", wishlist=["I01"])
 
@@ -208,11 +207,10 @@ def test_call_crops_area_definition_without_full_lonlats(
     mock_download.return_value = ["/tmp/fake.nc"]
     mock_extract.return_value = ["/tmp/fake.nc"]
 
-    # Task covers a tiny patch around (0, 0).
-    patch = MagicMock()
-    patch.cell_geometry = Polygon([(-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1)])
+    # Task covers a tiny AOI around (0, 0).
+    aoi = Polygon([(-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1)])
     task = _make_task()
-    task.patches = [patch]  # type: ignore[misc]
+    task.bbox = aoi.bounds  # type: ignore[misc]
 
     ds = read_satpy(task, reader="abi_l1b", wishlist=["C01"])
 
@@ -220,6 +218,103 @@ def test_call_crops_area_definition_without_full_lonlats(
     assert mock_scene.__setitem__.called
     # Full-disk get_lonlats() must not be called; cropping uses index lookup.
     mock_get_lonlats.assert_not_called()
+
+
+@patch("aereo.read_satpy.core.download_task_assets")
+@patch("aereo.read_satpy.core.extract_archives")
+@patch("aereo.read_satpy.core.Scene")
+def test_call_assigns_crs_from_area_definition(
+    mock_scene_cls: MagicMock, mock_extract: MagicMock, mock_download: MagicMock
+) -> None:
+    """AreaDefinition CRS is propagated to the returned Dataset for odc-geo."""
+    from shapely.geometry import Polygon
+
+    area = AreaDefinition(
+        area_id="test",
+        description="test",
+        proj_id="test",
+        projection="epsg:4326",
+        width=10,
+        height=10,
+        area_extent=(-10, -10, 10, 10),
+    )
+
+    mock_scene = MagicMock()
+    mock_scene.available_dataset_names.return_value = ["C02"]
+    mock_scene.keys.return_value = ["C02"]
+    mock_scene.to_xarray_dataset.return_value = xr.Dataset(
+        {
+            "C02": xr.DataArray(
+                np.zeros((10, 10)),
+                dims=("y", "x"),
+                coords={"y": np.linspace(10, -10, 10), "x": np.linspace(-10, 10, 10)},
+                attrs={"area": area},
+            )
+        }
+    )
+    mock_scene_cls.return_value = mock_scene
+
+    mock_download.return_value = ["/tmp/fake.nc"]
+    mock_extract.return_value = ["/tmp/fake.nc"]
+
+    aoi = Polygon([(-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1)])
+    task = _make_task()
+    task.bbox = aoi.bounds  # type: ignore[misc]
+
+    ds = read_satpy(task, reader="abi_l1b", wishlist=["C02"])
+
+    assert isinstance(ds, xr.Dataset)
+    assert "C02" in ds.data_vars
+    assert ds["C02"].rio.crs is not None
+    assert ds["C02"].rio.crs.to_epsg() == 4326
+
+
+@patch("aereo.read_satpy.core.download_task_assets")
+@patch("aereo.read_satpy.core.extract_archives")
+@patch("aereo.read_satpy.core.Scene")
+def test_call_removes_grid_mapping_from_attrs(
+    mock_scene_cls: MagicMock, mock_extract: MagicMock, mock_download: MagicMock
+) -> None:
+    """Pre-existing grid_mapping attrs are stripped to avoid write conflicts."""
+    from shapely.geometry import Polygon
+
+    area = AreaDefinition(
+        area_id="test",
+        description="test",
+        proj_id="test",
+        projection="epsg:4326",
+        width=10,
+        height=10,
+        area_extent=(-10, -10, 10, 10),
+    )
+
+    mock_scene = MagicMock()
+    mock_scene.available_dataset_names.return_value = ["C02"]
+    mock_scene.keys.return_value = ["C02"]
+    mock_scene.to_xarray_dataset.return_value = xr.Dataset(
+        {
+            "C02": xr.DataArray(
+                np.zeros((10, 10)),
+                dims=("y", "x"),
+                coords={"y": np.linspace(10, -10, 10), "x": np.linspace(-10, 10, 10)},
+                attrs={"area": area, "grid_mapping": "crs"},
+            )
+        },
+        attrs={"grid_mapping": "crs"},
+    )
+    mock_scene_cls.return_value = mock_scene
+
+    mock_download.return_value = ["/tmp/fake.nc"]
+    mock_extract.return_value = ["/tmp/fake.nc"]
+
+    aoi = Polygon([(-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1)])
+    task = _make_task()
+    task.bbox = aoi.bounds  # type: ignore[misc]
+
+    ds = read_satpy(task, reader="abi_l1b", wishlist=["C02"])
+
+    assert "grid_mapping" not in ds.attrs
+    assert "grid_mapping" not in ds["C02"].attrs
 
 
 def test_read_satpy_entry_point_resolves() -> None:

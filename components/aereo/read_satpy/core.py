@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any, cast
 
 import numpy as np
+import rioxarray  # noqa: F401
 import xarray as xr
 from aereo.asset_downloader import DownloaderCallable, download_task_assets, extract_archives
 from aereo.interfaces import ExtractionTask, infer_dataset_time_bounds
@@ -230,6 +231,25 @@ def read_satpy(
     _crop_to_cells(scn, task)
 
     ds = scn.to_xarray_dataset(datasets=output_datasets)
+
+    # Propagate the Satpy AreaDefinition CRS to each gridded DataArray so
+    # that odc-geo reprojection (e.g. for GOES ABI L1B) recognises the
+    # dataset as georegistered. Use rioxarray to write the CRS because it
+    # stores CRS metadata in a way that is compatible with both odc-geo
+    # and rioxarray.to_raster. Remove any pre-existing 'grid_mapping'
+    # attribute to avoid the conflict raised when xarray later tries to
+    # encode the CRS. SwathDefinition data are left untouched; those are
+    # handled by reproject_swath.
+    if "grid_mapping" in ds.attrs:
+        del ds.attrs["grid_mapping"]
+
+    for name, da in ds.data_vars.items():
+        area = da.attrs.get("area")
+        if isinstance(area, AreaDefinition):
+            if "grid_mapping" in da.attrs:
+                da = da.copy()
+                del da.attrs["grid_mapping"]
+            ds[name] = da.rio.write_crs(area.crs)
 
     ds = infer_dataset_time_bounds(ds)
     return ds
