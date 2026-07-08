@@ -3,7 +3,7 @@ name: Publish package
 on:
   push:
     tags:
-      - "v*"
+      - "aereo-read-satpy-v*"
 
 jobs:
   publish:
