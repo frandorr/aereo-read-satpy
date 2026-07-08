@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "aereo-read-satpy"
-version = "1.0.1"
+version = "1.0.2"
 description = "Polylith project for the read-satpy plugin"
 readme = "README.md"
 license = "GPL-3.0-or-later"
