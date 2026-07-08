@@ -23,7 +23,7 @@ jobs:
 
       - name: Build package
         run: |
-          uv build --project projects/aereo-read-satpy
+          uv build --project projects/aereo-read-satpy --out-dir projects/aereo-read-satpy/dist
           ls -la projects/aereo-read-satpy/dist || true
 
       - name: Publish to PyPI
