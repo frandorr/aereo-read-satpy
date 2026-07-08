@@ -101,4 +101,4 @@ The release workflow in `.github/workflows/release.yml` will automatically build
 
 ## 📜 License
 
-This project is licensed under the [Apache License 2.0](LICENSE).
+This project is licensed under the [GNU General Public License v3.0 or later](LICENSE), the same license as its satpy dependency.

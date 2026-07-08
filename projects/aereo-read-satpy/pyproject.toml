@@ -7,12 +7,12 @@ name = "aereo-read-satpy"
 version = "1.0.1"
 description = "Polylith project for the read-satpy plugin"
 readme = "README.md"
-license = "Apache-2.0"
+license = "GPL-3.0-or-later"
 keywords = ["satellite", "remote-sensing", "earth-observation", "aereo", "plugin"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: Apache Software License",
+    "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
